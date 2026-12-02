@@ -51,6 +51,7 @@ async function storedDetails(identities: string[]): Promise<Map<string, StoredDe
 }
 
 const DAY_MS = 86_400_000;
+const WORKFORCE_SIGNAL = /裁员|裁撤岗位|撤组|缩编|经济补偿|离职补偿|招聘冻结|冻结招聘|暂停补员|停止补员|停招|降薪|欠薪|年终奖|绩效调整|layoffs?|hiring freez|job cuts|redundanc/i;
 
 type CollectionCandidate = Candidate & { detailRules?: string };
 
@@ -115,6 +116,7 @@ export async function collectSource(sourceId: string, opts: { force?: boolean } 
   let created = 0;
   let revised = 0;
   let found = 0;
+  let detail: Record<string, unknown> | null = null;
   try {
     // A config entry this kind does not implement fails the run, visibly, instead of being ignored.
     const unsupported = unsupportedConfig(source.kind, source.config);
@@ -122,7 +124,6 @@ export async function collectSource(sourceId: string, opts: { force?: boolean } 
     let candidates: CollectionCandidate[];
     let paidReceiptIds: number[] = [];
     let nextCursor: Record<string, unknown> = { ...(source.cursor ?? {}) };
-    let detail: Record<string, unknown> | null = null;
     const d = source.config.detail;
     const detailRules = d ? sha256(JSON.stringify(d)) : null;
     if (source.kind === "rss") {
@@ -148,7 +149,22 @@ export async function collectSource(sourceId: string, opts: { force?: boolean } 
       detail = { pages: x.pages, truncated: x.truncated, backlog: x.backlog.length, backlogPages: x.backlogPages, dropped: x.dropped };
     }
     found = candidates.length;
-    candidates = admitListing(candidates, source);
+    const rejected: Record<string, number> = {};
+    const workforceSamples: Array<{ title: string; urlKey: string; reason: string }> = [];
+    let workforceRejected = 0;
+    candidates = admitListing(candidates, source, (candidate, reason) => {
+      rejected[reason] = (rejected[reason] ?? 0) + 1;
+      if (source.participation_mode !== "editorial" || source.kind === "x_search"
+        || !WORKFORCE_SIGNAL.test(candidate.title + "\n" + (candidate.excerpt ?? "").slice(0, 500))) return;
+      workforceRejected++;
+      // A digest identifies the URL without storing source query strings or credentials.
+      const urlKey = sha256(candidate.url).slice(0, 16);
+      if (workforceSamples.length < 8 && !workforceSamples.some((sample) => sample.urlKey === urlKey)) {
+        workforceSamples.push({ title: candidate.title.slice(0, 140), urlKey, reason });
+      }
+    });
+    const listing = { admitted: candidates.length, rejected, workforceRejected, workforceSamples, duplicates: 0, omittedByWindow: 0, stored: 0, revised: 0 };
+    if (!detail?.notModified) detail = { ...detail, listing };
     if (source.kind === "json_list" && source.config.externalIdPath) candidates = await reuseExternalMaterialIdentities(sourceId, candidates);
     if (source.config.sortByPublishedAt) candidates.sort((a, b) => (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0));
     // Deduplicate before enrichment and limits: URL aliases must neither buy duplicate detail reads
@@ -161,6 +177,7 @@ export async function collectSource(sourceId: string, opts: { force?: boolean } 
         ?? identityKeyFor({ ...c, sourceId, via: "fetch" });
       if (!unique.has(identityKey)) unique.set(identityKey, { ...c, identityKey });
     }
+    listing.duplicates = candidates.length - unique.size;
     candidates = [...unique.values()];
     // Listing dates marked unreliable are dropped before archive admission; the detail page's rule decides.
     if (d?.publishedAtAuthoritative === true) for (const c of candidates) c.publishedAt = null;
@@ -171,6 +188,7 @@ export async function collectSource(sourceId: string, opts: { force?: boolean } 
     // First import of a new source: bounded, and archived by source time (never "today", never pushed).
     const backfillLimit = Number(source.config._aihot?.initialBackfillLimit ?? 30);
     const backfillMonths = Number(source.config._aihot?.initialBackfillMonths ?? 12);
+    const beforeArchiveWindow = candidates.length;
     if (firstImport) {
       const cutoff = Date.now() - backfillMonths * 30 * 86400000;
       candidates = candidates.filter((c) => !c.publishedAt || !Number.isFinite(c.publishedAt.getTime()) || c.publishedAt.getTime() >= cutoff).slice(0, backfillLimit);
@@ -184,6 +202,8 @@ export async function collectSource(sourceId: string, opts: { force?: boolean } 
       const floor = Date.parse(String(source.cursor!.initializedAt)) - STALE_ON_DISCOVERY_MS;
       candidates = candidates.filter((c) => known.has(c.identityKey!) || !(c.publishedAt && c.publishedAt.getTime() < floor));
     }
+
+    listing.omittedByWindow = beforeArchiveWindow - candidates.length;
 
     // Detail pages fill missing fields within the per-run budget. Material stored before that budget
     // ran out, or during a failed detail read, can finish on a later listing run.
@@ -245,8 +265,12 @@ export async function collectSource(sourceId: string, opts: { force?: boolean } 
       if (source.kind === "rss" && detailPending > 0) delete nextCursor.rss;
     } else delete nextCursor.detailRules;
 
+    const beforePublicationWindow = candidates.length;
     candidates = filterPublicationWindow(candidates, source.config.publishedAfter);
+    listing.omittedByWindow += beforePublicationWindow - candidates.length;
     ({ created, revised } = await store(sourceId, candidates, firstImport ? "first-import" : null));
+    listing.stored = candidates.length;
+    listing.revised = revised;
 
     if (firstImport) nextCursor.initializedAt = new Date().toISOString();
     nextCursor.lastOkAt = new Date().toISOString();
@@ -258,7 +282,7 @@ export async function collectSource(sourceId: string, opts: { force?: boolean } 
   } catch (error) {
     if (shutdownSignal.signal.aborted) throw error;
     const message = String(error instanceof Error ? error.message : error).slice(0, 1000);
-    await recordFetch(sql, sourceId, run!.id, { found, created, detail: null, error: message, budget: error instanceof BudgetExceededError });
+    await recordFetch(sql, sourceId, run!.id, { found, created, detail, error: message, budget: error instanceof BudgetExceededError });
     return { sourceId, status: "failed", found, created, revised, error: message };
   }
 }
@@ -384,7 +408,7 @@ export async function syncCollectionIntervals(): Promise<number> {
       SELECT id,
         CASE WHEN id = ${MAIMAI_COLLECTION.sourceId} THEN ${MAIMAI_COLLECTION.intervalMinutes}::int ELSE ${collectionIntervalMinutes()} END AS minutes,
         CASE WHEN id = ${MAIMAI_COLLECTION.sourceId} THEN ${MAIMAI_COLLECTION.maxBackoffMinutes}::int END AS max_backoff_minutes
-      FROM sources WHERE enabled
+      FROM sources WHERE enabled AND (kind <> 'external' OR id = ${MAIMAI_COLLECTION.sourceId})
     )
     UPDATE sources s SET interval_minutes = policy.minutes, updated_at = now(),
       next_fetch_at = CASE WHEN s.fail_count > 0
@@ -396,34 +420,4 @@ export async function syncCollectionIntervals(): Promise<number> {
     FROM policy
     WHERE s.id = policy.id AND s.interval_minutes <> policy.minutes`;
   return changed.count;
-}
-
-/** Minutes between reads of a shard: editorial accounts every half hour, hot-signal accounts hourly. */
-const X_SHARD_MINUTES: Record<string, number> = { editorial: 30, hot_signal: 60 };
-const shardMinutes = (mode: string) => X_SHARD_MINUTES[mode] ?? 60;
-
-/**
- * Daily: adapt each source's interval to its recent output (active 15 min … quiet 120 min).
- * hot_signal sources are allowed to be slower.
- */
-export async function adaptIntervals(): Promise<{ updated: number }> {
-  let updated = await syncCollectionIntervals();
-  const rows = await sql<Array<Pick<SourceRow, "id" | "participation_mode" | "kind" | "config" | "cursor"> & { paid_listing: boolean; per_day: number }>>`
-    SELECT s.id, s.participation_mode, s.kind, s.config, s.cursor, coalesce(s.config->>'url', '') LIKE 'https://r.jina.ai/%' AS paid_listing,
-      (SELECT count(*) FROM articles a WHERE a.source_id = s.id AND a.discovered_at > now() - interval '7 days' AND NOT a.backfill) / 7.0 AS per_day
-    FROM sources s WHERE s.enabled AND s.kind IN ('rss', 'web_list', 'json_list', 'x_search')`;
-  for (const r of rows) {
-    const perDay = Number(r.per_day);
-    // Editorial sites and feeds are looked at hourly at least (they cost nothing);
-    // editorial X and listings read through Jina stop at two hours (paid per call, within their budgets);
-    // hot signals may wait longer.
-    const max = r.participation_mode === "hot_signal" ? 180 : r.kind === "x_search" || r.paid_listing ? 120 : 60;
-    // Listings read through Jina are not looked at more than hourly: busy ones would outrun its daily budget.
-    const min = r.paid_listing ? 60 : 15;
-    // X accounts read by shard follow the shard's pace, whatever their own volume.
-    const target = collectionIntervalMinutes(r.id) ?? (shardHandle(r) ? shardMinutes(r.participation_mode) : perDay <= 0.15 ? max : Math.round(Math.min(max, Math.max(min, (24 * 60) / (perDay * 3)))));
-    const res = await sql`UPDATE sources SET interval_minutes = ${target} WHERE id = ${r.id} AND interval_minutes <> ${target}`;
-    updated += res.count;
-  }
-  return { updated };
 }

@@ -18,6 +18,9 @@ test("a quiet section distinguishes successful rejection, missing collection, so
   const item=await upsertMaterial({sourceId:"coverage-test",url:"https://example.org/coverage",title:"招聘观察",via:"fetch"});
   await sql`UPDATE articles SET processing_state='blocked' WHERE id=${item.articleId}`;
   assert.match((await jobs()).status,/暂未发现合格新稿/);
+  await sql`UPDATE fetch_runs SET detail='{"listing":{"workforceRejected":1}}' WHERE source_id='coverage-test'`;
+  assert.match((await jobs()).status,/入库前被筛掉/);
+  await sql`UPDATE fetch_runs SET detail=NULL WHERE source_id='coverage-test'`;
   await sql`UPDATE sources SET health='failing' WHERE id='coverage-test'`;
   assert.match((await jobs()).status,/采集覆盖不完整/);
   await sql`UPDATE sources SET health='ok' WHERE id='coverage-test'`;

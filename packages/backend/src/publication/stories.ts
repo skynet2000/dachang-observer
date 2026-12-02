@@ -91,6 +91,7 @@ function reportView(r: ReportRow): StoryReportView {
     source: { name: publicSourceName(r.source_name), firstParty: r.first_party },
     publishedAt: r.at.toISOString(),
     selected: r.selected,
+    ...(r.role === "mention" ? { mentionsOnly: true as const } : {}),
   };
 }
 

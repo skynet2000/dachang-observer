@@ -44,6 +44,10 @@ test('an unresolved selection never leaks after the old deadline and completion 
   for (const path of ['/api/site/pool', '/api/v1/items?mode=all', `/api/site/items/${id}`]) {
     assert.ok((await read(path)).includes(id), `${path} hid otherwise readable content`);
   }
+  const defaultItems = await app.inject({ method: 'GET', url: '/api/v1/items?window=24h&limit=4' });
+  assert.equal(defaultItems.json().query.mode, 'selected');
+  assert.ok(!defaultItems.body.includes(id));
+  assert.match(String(defaultItems.headers.link), /<\/api\/v1\/items\?window=24h&limit=4&mode=all>; rel="alternate"/);
   assert.equal((await selectedContent(id)).status, 'skipped');
   assert.equal((await sql`SELECT 1 FROM selected_ledger WHERE article_id=${id}`).length, 0, 'no premature sync upsert');
   assert.equal((await sql`SELECT 1 FROM pgboss.job WHERE name='notify.selected' AND data->>'articleId'=${id}`).length, 0);

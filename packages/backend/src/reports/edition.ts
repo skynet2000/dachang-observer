@@ -13,7 +13,7 @@ import { sql } from "../db.ts";
 import { currentSignals } from "../events/hot.ts";
 import { pickRepresentative, representativePriority, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "../publication/representative.ts";
 import { factSources } from "../publication/coverage.ts";
-import { evidenceCondition, listedCondition, selectedCondition, ownFactEvidenceCondition } from "../publication/scope.ts";
+import { evidenceCondition, listedCondition, selectedCondition, ownFactEvidenceCondition, unverifiedCondition } from "../publication/scope.ts";
 
 /** Each category's section; several categories may share one, in the order the pack lists them. */
 export const SECTION_OF: Record<string, string> = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.section]));
@@ -47,6 +47,7 @@ export interface ReportEntry {
   role: string;
   score: number | null;
   publishedAt: string;
+  unverified?: true;
 }
 
 export interface Candidate extends ReportEntry {
@@ -55,7 +56,7 @@ export interface Candidate extends ReportEntry {
 }
 
 /** Another development of an entry's event, or a report of the launch it was merged with. */
-export type RelatedReport = Pick<ReportEntry, "itemId" | "factId" | "storyPublicId" | "title" | "sourceName" | "sourceUrl" | "sourceId">;
+export type RelatedReport = Pick<ReportEntry, "itemId" | "factId" | "storyPublicId" | "title" | "sourceName" | "sourceUrl" | "sourceId" | "unverified">;
 
 /** One event of a daily as stored. */
 export interface DailyEntry extends ReportEntry {
@@ -89,11 +90,13 @@ type ReportRow = RepresentativeIdentity & {
   first_party: boolean; body_mode: "full" | "summary"; timeline_at: Date; published_at: Date | null;
   source_id: string; source_name: string; source_kind: string;
   fact_id: number | null; fact_public_id: string | null; story_id: number | null; story_public_id: string | null;
+  unverified: boolean;
 };
 
 const REPORT_FIELDS = sql`p.article_id AS id, p.title, p.summary, p.url, p.category, p.tags, p.score, p.selected, (s.tier = 'T1') AS first_party, p.body_mode, p.timeline_at, p.published_at,
   ${REPRESENTATIVE_COLUMNS}, s.id AS source_id, s.name AS source_name, s.kind AS source_kind,
-  f.id AS fact_id, f.public_id AS fact_public_id, st.id AS story_id, st.public_id::text AS story_public_id`;
+  f.id AS fact_id, f.public_id AS fact_public_id, st.id AS story_id, st.public_id::text AS story_public_id,
+  ${unverifiedCondition()} AS unverified`;
 
 /**
  * The selected reports a period [start, end) carries. Each counts once, in the period readers first saw
@@ -112,7 +115,7 @@ export async function periodReports(start: Date, end: Date, backfillAt?: Date): 
       LEFT JOIN facts f ON f.id = p.fact_id AND ${ownFactEvidenceCondition()}
       LEFT JOIN stories st ON st.id = f.story_id
       -- Attribute each item by the later of arrival and release; either range can use its index.
-      WHERE p.visibility = 'public' AND ${EDITORIAL.selectionEnabled ? sql`p.selected` : sql`p.eligible`}
+      WHERE p.visibility = 'public' AND p.eligible ${EDITORIAL.selectionEnabled ? sql`AND p.selected` : sql``}
         ${backfillAt ? sql`AND ${EDITORIAL.selectionEnabled ? selectedCondition(backfillAt) : listedCondition(backfillAt)} AND coalesce(p.published_at, p.timeline_at) >= ${start} AND coalesce(p.published_at, p.timeline_at) < ${end}` : sql`AND NOT p.backfill
         AND (
           ((p.visible_after IS NULL OR p.visible_after <= p.timeline_at) AND p.timeline_at >= ${start} AND p.timeline_at < ${end})
@@ -134,11 +137,13 @@ function reportEntry(r: ReportRow): ReportEntry {
     itemId: r.id, factId: r.fact_public_id, storyPublicId: r.story_public_id, title: r.title, summary: r.summary ?? "",
     sourceName: r.source_name, sourceUrl: r.url, sourceId: r.source_id, firstParty: r.first_party,
     role: roleOf(r.source_kind, representativePriority(r) < 3), score: r.score, publishedAt: (r.published_at ?? r.timeline_at).toISOString(),
+    ...(r.unverified ? { unverified: true } : {}),
   };
 }
 
 const asRelated = (e: ReportEntry): RelatedReport => ({
   itemId: e.itemId, factId: e.factId, storyPublicId: e.storyPublicId, title: e.title, sourceName: e.sourceName, sourceUrl: e.sourceUrl, sourceId: e.sourceId,
+  ...(e.unverified ? { unverified: true } : {}),
 });
 
 const factKeyOf = (r: ReportRow) => r.fact_public_id ?? `a:${r.id}`;
@@ -161,33 +166,33 @@ export async function candidates(start: Date, end: Date): Promise<Candidate[]> {
 }
 
 /**
- * A weekly's or monthly's candidates, compiled from the dailies dated startDate…endDate: each event
- * once, by its most reported entry (then the first day's, the original news, then the most
- * authoritative) in the reports' current public wording, ranked by how the dailies treated it (lead,
- * highlight, the days it was carried), its coverage and its best score. Reports withdrawn since drop out.
+ * A weekly or monthly carries each event once. The daily entries and flashes provide editorial
+ * signals; the period's eligible publications can fill in for an event the dailies missed.
  */
-export async function periodEntries(startDate: string, endDate: string): Promise<{ entries: Candidate[]; issues: number }> {
-  const issues = await sql<{ key: string; content: Record<string, any> }[]>`
-    SELECT key, content FROM reports WHERE kind = 'daily' AND key >= ${startDate} AND key <= ${endDate} ORDER BY key`;
-  const carried = issues.flatMap((issue) => (issue.content.sections ?? []).flatMap((s: any) => (s.items ?? []).filter((it: any) => it.itemId).map((it: any) => ({
-    id: String(it.itemId),
-    key: issue.key,
-    sources: Number(it.sources) || 1,
-    lead: issue.content.leadItemId === it.itemId,
-    highlight: (issue.content.highlights ?? []).includes(it.itemId),
-  }))));
-  if (carried.length === 0) return { entries: [], issues: issues.length };
-  const rows = await sql<ReportRow[]>`
+export async function periodEntries(startDate: string, endDate: string, start: Date, end: Date): Promise<{ entries: Candidate[]; issues: number }> {
+  const [issues, period] = await Promise.all([
+    sql<{ key: string; content: Record<string, any> }[]>`
+      SELECT key, content FROM reports WHERE kind = 'daily' AND key >= ${startDate} AND key <= ${endDate} ORDER BY key`,
+    periodReports(start, end),
+  ]);
+  const carried = issues.flatMap(({ key, content }) => {
+    const entries: Array<{ itemId?: string; sources?: number }> = [
+      ...(content.sections ?? []).flatMap((section: any) => section.items ?? []), ...(content.flashes ?? []),
+    ];
+    return entries.filter((it) => it.itemId).map((it) => ({
+      id: String(it.itemId), key, sources: Number(it.sources) || 1,
+      lead: content.leadItemId === it.itemId, highlight: (content.highlights ?? []).includes(it.itemId),
+    }));
+  });
+  const rows = carried.length ? await sql<ReportRow[]>`
     SELECT ${REPORT_FIELDS}
     FROM publications p JOIN sources s ON s.id = p.source_id
     LEFT JOIN facts f ON f.id = p.fact_id AND ${ownFactEvidenceCondition()}
     LEFT JOIN stories st ON st.id = f.story_id
-    WHERE p.article_id = ANY(${[...new Set(carried.map((c) => c.id))]}::text[]) AND p.visibility = 'public' AND p.eligible`;
+    WHERE p.article_id = ANY(${[...new Set(carried.map((c) => c.id))]}::text[]) AND ${listedCondition(new Date())}` : [];
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const events = groupBy(carried.filter((c) => byId.has(c.id)), (c) => {
-    const r = byId.get(c.id)!;
-    return r.story_id === null ? `a:${r.id}` : `s:${r.story_id}`;
-  });
+  const eventKey = (row: ReportRow) => row.story_id === null ? factKeyOf(row) : `s:${row.story_id}`;
+  const events = groupBy(carried.filter((c) => byId.has(c.id)), (c) => eventKey(byId.get(c.id)!));
   const ranked = [...events.values()].map((cs) => {
     const authority = (c: { id: string }) => representativePriority(byId.get(c.id)!);
     const main = byId.get([...cs].sort((a, b) => b.sources - a.sources || a.key.localeCompare(b.key) || authority(a) - authority(b))[0]!.id)!;
@@ -195,6 +200,13 @@ export async function periodEntries(startDate: string, endDate: string): Promise
       + (cs.some((c) => c.lead) ? 6 : 0) + (cs.some((c) => c.highlight) ? 3 : 0) + 4 * (new Set(cs.map((c) => c.key)).size - 1);
     return { candidate: { ...reportEntry(main), category: main.category, factKey: factKeyOf(main) }, rank };
   });
+  for (const [key, members] of groupBy(period, eventKey)) {
+    if (events.has(key)) continue;
+    const main = pickRepresentative(members);
+    // A supplemental event has no daily lead, highlight or repeat-coverage bonus.
+    const rank = Math.max(...members.map((r) => r.score ?? 0)) + 5;
+    ranked.push({ candidate: { ...reportEntry(main), category: main.category, factKey: factKeyOf(main) }, rank });
+  }
   ranked.sort((a, b) => b.rank - a.rank || a.candidate.itemId.localeCompare(b.candidate.itemId));
   return { entries: ranked.map((r) => r.candidate), issues: issues.length };
 }

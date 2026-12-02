@@ -110,9 +110,17 @@ export interface AdminSource {
 
 export interface AdminSourceDetail {
   source: AdminSource;
+  collectionPolicyMinutes: number | null;
   runs: Array<{
     id: number; started_at: Timestamp; finished_at: Timestamp | null; status: string; found_count: number | null; new_count: number | null; error: string | null;
-    detail: { pages?: number; backlog?: number; dropped?: number } | null;
+    detail: {
+      pages?: number; backlog?: number; dropped?: number;
+      listing?: {
+        admitted: number; rejected: Record<string, number>; workforceRejected: number;
+        workforceSamples?: Array<{ title: string; urlKey: string; reason: string }>;
+        duplicates: number; omittedByWindow: number; stored: number; revised: number;
+      };
+    } | null;
   }>;
   items: Array<{ id: string; title: string; url: string; discovered_at: Timestamp; published_at: Timestamp | null; processing_state: string; selected: boolean | null; visibility: string | null; title_zh: string | null }>;
   stats: { total: number; last7d: number; selected: number };

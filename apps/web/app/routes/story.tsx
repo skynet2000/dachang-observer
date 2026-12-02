@@ -156,6 +156,7 @@ function TimelineRow({ r }: { r: StoryReportView }) {
       <div className="min-w-0">
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[12px] leading-[20px] text-ink-4 lg:mt-0">
           <span className="min-w-0 truncate"><Text>{r.source.name}</Text></span>
+          {r.mentionsOnly && <span className="text-note"><Text>综合报道 · 提及此事</Text></span>}
           {r.selected && <SelectedBadge />}
         </div>
         <IntentLink viewTransition to={`/items/${r.id}`} className="mt-1 block text-[16px] font-[650] leading-[1.6] text-ink transition-colors hover:text-accent lg:text-[15.5px]">
@@ -209,11 +210,11 @@ export default function StoryPage() {
   const [activeSection, goSection] = useActiveSection(sectionKeys);
   const counts = {
     all: story.timeline.length,
-    official: story.timeline.filter((r) => r.source.firstParty).length,
+    official: story.timeline.filter((r) => r.source.firstParty && !r.mentionsOnly).length,
     selected: story.timeline.filter((r) => r.selected).length,
   };
   const days = useMemo(() => {
-    const list = story.timeline.filter((r) => (filter === "official" ? r.source.firstParty : filter === "selected" ? r.selected : true));
+    const list = story.timeline.filter((r) => (filter === "official" ? r.source.firstParty && !r.mentionsOnly : filter === "selected" ? r.selected : true));
     const sorted = [...list].sort((a, b) => (order === "desc" ? Date.parse(b.publishedAt) - Date.parse(a.publishedAt) : Date.parse(a.publishedAt) - Date.parse(b.publishedAt)));
     const out: Array<{ day: string; rows: StoryReportView[] }> = [];
     for (const r of sorted) {

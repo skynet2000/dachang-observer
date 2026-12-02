@@ -24,6 +24,11 @@ export function listedCondition(now: Date) {
   return sql`p.visibility = 'public' AND p.eligible AND ${releasedCondition(now)}`;
 }
 
+/** The publication tag survives summary edits. Older summaries may only carry the original notice. */
+export function unverifiedCondition() {
+  return sql`coalesce('未经独立核实' = ANY(p.tags) OR p.summary LIKE '【未经独立核实】%', false)`;
+}
+
 /** Story reports include older editorial material outside the pool, but never withdrawn or not yet released content. */
 export function storyReportCondition(now: Date) {
   return sql`p.visibility = 'public' AND s.participation_mode = 'editorial' AND ${releasedCondition(now)}`;

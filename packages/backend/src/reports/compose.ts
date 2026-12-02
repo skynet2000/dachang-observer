@@ -1,7 +1,7 @@
 // Daily, weekly and monthly reports. Windows are Beijing calendar based and written into the report;
 // missed schedule points are caught up; regeneration creates a revision. What every issue carries is
-// decided by rule: a daily from edition.ts without a model; a weekly or monthly is compiled from its
-// dailies and a model only writes its overview and introductions, from the brief in the industry pack
+// decided by rule: a daily from edition.ts without a model; a weekly or monthly considers both its
+// dailies and eligible public reports. A model only writes its overview and introductions
 // (industry/prompts/report-period*.md).
 import { z } from "zod";
 import { EDITORIAL, EDITION_TIMES, REPORTS, SITE } from "@aihot/site";
@@ -193,7 +193,7 @@ export function fitted(text: string, max: number): string | null {
 }
 
 /**
- * A weekly or monthly, compiled from the dailies dated in the period. Its events, their order and their
+ * A weekly or monthly, compiled from the period's dailies and eligible public reports. Its events, their order and their
  * sections are decided by rule: the first event leads and the next three are the highlights. A model
  * only writes the overview and the introductions of sections with three or more events; text naming
  * anything the events do not name is not used, and overlong text keeps the leading sentences that fit.
@@ -205,16 +205,16 @@ async function composePeriod(kind: "weekly" | "monthly", key: string, startDate:
   // The dailies' windows run from the edition time the day before the first to that time on the last.
   const start = beijingAt(addDays(startDate, -1), EDITION_TIMES.daily);
   const end = beijingAt(endDateInclusive, EDITION_TIMES.daily);
-  const { entries, issues } = await periodEntries(startDate, endDateInclusive);
+  const { entries, issues } = await periodEntries(startDate, endDateInclusive, start, end);
   const top = entries.slice(0, PERIOD_EVENTS[kind]);
-  if (!top.length) throw new Error(`${kind} ${key}: no daily entries in the period`);
+  if (!top.length) throw new Error(`${kind} ${key}: no eligible entries in the period`);
   const selected = EDITORIAL.selectionEnabled ? await candidates(start, end) : [];
   const groups = SECTION_ORDER
     .map((label) => ({ label, items: top.filter((e) => sectionOf(e.category) === label) }))
     .filter((g) => g.items.length > 0);
   // Unverified posts stay in the issue, but a model must not turn their claims into assertions
   // in an overview or introduction. Those passages are generated only from the remaining reports.
-  const writerGroups = groups.map((g) => ({ ...g, items: g.items.filter((e) => !e.summary.startsWith("【未经独立核实】")) }))
+  const writerGroups = groups.map((g) => ({ ...g, items: g.items.filter((e) => !e.unverified) }))
     .filter((g) => g.items.length > 0);
   const corpus = [`${startDate} ${endDateInclusive}`, ...writerGroups.flatMap((g) => g.items.map((e) => `${e.title} ${e.summary}`))].join("\n");
   const model = await modelFor("report");

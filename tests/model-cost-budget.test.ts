@@ -5,7 +5,7 @@ import { z } from "zod";
 import { closeDb, sql } from "@aihot/backend/db";
 import { budgetedOutputTokens, modelCost, reserveModelCost } from "@aihot/backend/providers/model-cost";
 import { BudgetExceededError, paidRequest, ProviderRejectedError, ReceiptUnknownError } from "@aihot/backend/providers/receipts";
-import { adaptIntervals, syncCollectionIntervals } from "@aihot/backend/sources/collect";
+import { syncCollectionIntervals } from "@aihot/backend/sources/collect";
 import { collectionIntervalMinutes } from "@aihot/site";
 import { chatJson } from "@aihot/backend/providers/llm";
 
@@ -133,14 +133,14 @@ test("request reservation bounds Chinese text and refuses unpriced models, endpo
   } finally { if (previous === undefined) delete process.env.LLM_DAILY_BUDGET_CNY; else process.env.LLM_DAILY_BUDGET_CNY = previous; }
 });
 
-test("collection remains every two hours across Beijing midnight and interval adaptation", async (t) => {
+test("collection remains every two hours across Beijing midnight and scheduler synchronization", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-22T01:00:00Z") });
   assert.equal(collectionIntervalMinutes(), 120);
   t.mock.timers.setTime(new Date("2026-10-23T01:00:00Z").getTime());
   assert.equal(collectionIntervalMinutes(), 120);
   const id = `two-hour-${tag()}`;
   await sql`INSERT INTO sources (id,name,kind,config,tier,enabled,interval_minutes) VALUES (${id},'two-hour fixture','rss','{}','T2',true,15)`;
-  await adaptIntervals();
+  await syncCollectionIntervals();
   const [row] = await sql`SELECT interval_minutes FROM sources WHERE id=${id}`;
   assert.equal(row!.interval_minutes, 120);
 });
@@ -174,7 +174,7 @@ test("the Maimai override reschedules healthy runs and caps existing backoff", a
   assert.equal((await read()).interval_minutes, 30);
   assert.equal(Number((await read()).wait), 30);
   await sql`UPDATE sources SET interval_minutes=120, fail_count=3, next_fetch_at=last_fetch_at + interval '6 hours' WHERE id=${id}`;
-  await adaptIntervals();
+  await syncCollectionIntervals();
   assert.equal((await read()).interval_minutes, 30);
   assert.equal(Number((await read()).wait), 120);
 });

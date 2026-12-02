@@ -157,7 +157,7 @@ export interface DailyReport {
   windowEnd: string;
   links: { aihot: string };
   lead: { title: string; leadParagraph: string } | null;
-  sections: { label: string; items: { title: string; summary: string; source: { name: string }; links: Links }[] }[];
+  sections: { label: string; items: { title: string; summary: string; source: { name: string }; links: Links; unverified?: boolean }[] }[];
   flashes: { title: string; publishedAt: string; source: { name: string }; links: Links; unverified?: boolean }[];
 }
 
@@ -173,14 +173,14 @@ function noteLines(note: DailyNote | undefined): string[] {
 export function dailyAnswer(r: DailyReport, via: Via, notes: Map<string, DailyNote> = new Map()): string {
   const data: string[] = [];
   // The lead is the issue's first entry in its own words: name it, not its summary twice.
-  const own = r.sections.some((s) => s.items.some((it) => it.title === r.lead?.title && it.summary === r.lead?.leadParagraph));
-  if (r.lead) data.push(own ? `头条：${r.lead.title}` : `导语：${r.lead.title}`, ...(own ? [] : [r.lead.leadParagraph]), "");
+  const own = r.lead ? r.sections.flatMap((s) => s.items).find((it) => it.title === r.lead?.title && it.summary === r.lead?.leadParagraph) : undefined;
+  if (r.lead) data.push(own ? `头条：${r.lead.title}${own.unverified ? " · 未经独立核实" : ""}` : `导语：${r.lead.title}`, ...(own ? [] : [r.lead.leadParagraph]), "");
   for (const s of r.sections) {
     data.push(`【${s.label}】`);
     s.items.forEach((it, i) => {
       const link = it.links.aihot ?? it.links.original;
       const note = notes.get(link);
-      data.push(`${i + 1}. [${linkText(it.title)}](${link}) · ${publicSourceName(it.source.name)}${note?.otherSources ? ` · 另有 ${note.otherSources} 家信源报道` : ""}`, ...(it.summary ? [`   ${it.summary}`] : []), ...noteLines(note));
+      data.push(`${i + 1}. [${linkText(it.title)}](${link}) · ${publicSourceName(it.source.name)}${it.unverified ? " · 未经独立核实" : ""}${note?.otherSources ? ` · 另有 ${note.otherSources} 家信源报道` : ""}`, ...(it.summary ? [`   ${it.summary}`] : []), ...noteLines(note));
     });
     data.push("");
   }
@@ -211,7 +211,7 @@ export interface PeriodReport {
   links: { aihot: string };
   headline: string | null;
   overview: string | null;
-  sections: { label: string; summary: string | null; items: { title: string; summary: string; source: { name: string }; links: Links; publishedAt: string | null }[] }[];
+  sections: { label: string; summary: string | null; items: { title: string; summary: string; source: { name: string }; links: Links; publishedAt: string | null; unverified?: boolean }[] }[];
 }
 
 export function periodAnswer(r: PeriodReport, kind: "weekly" | "monthly", via: Via): string {
@@ -219,7 +219,10 @@ export function periodAnswer(r: PeriodReport, kind: "weekly" | "monthly", via: V
   const key = r.week ?? r.month ?? "";
   const days = r.periodStart && r.periodEnd ? ` ${r.periodStart} 至 ${r.periodEnd} ` : ` ${key} `;
   const data: string[] = [];
-  if (r.headline) data.push(`头条：${r.headline}`);
+  if (r.headline) {
+    const lead = r.sections.flatMap((s) => s.items).find((it) => it.title === r.headline);
+    data.push(`头条：${r.headline}${lead?.unverified ? " · 未经独立核实" : ""}`);
+  }
   if (r.overview) data.push(`总述：${r.overview}`);
   if (data.length) data.push("");
   for (const s of r.sections) {
@@ -227,7 +230,7 @@ export function periodAnswer(r: PeriodReport, kind: "weekly" | "monthly", via: V
     s.items.forEach((it, i) => {
       const link = it.links.aihot ?? it.links.original;
       const when = it.publishedAt ? `（${beijingDate(it.publishedAt).slice(5)}）` : "";
-      data.push(`${i + 1}. [${linkText(it.title)}](${link}) · ${publicSourceName(it.source.name)}${when}`, ...(it.summary ? [`   ${it.summary}`] : []));
+      data.push(`${i + 1}. [${linkText(it.title)}](${link}) · ${publicSourceName(it.source.name)}${when}${it.unverified ? " · 未经独立核实" : ""}`, ...(it.summary ? [`   ${it.summary}`] : []));
     });
     data.push("");
   }
@@ -238,11 +241,11 @@ export function periodAnswer(r: PeriodReport, kind: "weekly" | "monthly", via: V
   return answer([
     `# ${SITE.name} ${name} · ${key}`,
     "",
-    `从${days}的日报里选出的重点，${EDITION_WHEN[kind]}（北京时间）发布。${name}页：${r.links.aihot}`,
+    `${days.trim()}的重点事件，${EDITION_WHEN[kind]}（北京时间）发布。${name}页：${r.links.aihot}`,
     ...(data.length ? [] : ["这一期暂时没有可以展示的条目。"]),
   ], data.length ? data : null, [
     "先讲头条和总述，再按栏目挑重点；用户要全文再全部列出。",
-    `${name}是从当期日报里按影响力挑出、按栏目编好的固定成品，不等于「最近一${kind === "weekly" ? "周" : "个月"}」的滚动列表。`,
+    `${name}是按期整理和按栏目编排的成品，不等于「最近一${kind === "weekly" ? "周" : "个月"}」的滚动列表。`,
     `要其它${kind === "weekly" ? "周" : "月"}的${name}，${other}；没有就如实说，不要换一期冒充。`,
     NO_INTERNALS,
   ]);

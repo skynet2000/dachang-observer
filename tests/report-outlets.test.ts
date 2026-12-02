@@ -70,6 +70,12 @@ test('unverified citations retain their notice in daily sections, related report
   const feed = (await feedIssues('weekly', 30)).find((entry) => entry.key === '2095-W46')!;
   assert.match(feed.headline!, /未经独立核实/);
   assert.match(feed.sections[0]!.items[0]!.title, /未经独立核实/);
+  await issue('monthly', '2095-11', { leadItemId: uncertain.itemId, themes: [{ heading: 'News', storyRefs: [{ ...uncertain, unverified: true }] }] });
+  await sql`UPDATE publications SET tags = ARRAY[]::text[], summary = '用户自述' WHERE article_id = ${uncertain.itemId}`;
+  assert.equal((await v1Period('monthly', '2095-11'))!.report.sections[0]!.items[0]!.unverified, true);
+  const agentPeriod = await app.inject({ method: 'GET', url: '/api/v1/agent/monthly/2095-11' });
+  assert.match(agentPeriod.body, /头条：Unverified post · 未经独立核实/);
+  assert.match((await feedIssues('monthly', 30)).find((entry) => entry.key === '2095-11')!.headline!, /未经独立核实/);
 });
 
 test('all-admitted issues never label their candidate pool as selections, while historical selection metrics stay intact', async () => {

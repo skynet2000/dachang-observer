@@ -8,7 +8,7 @@ import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
 import { isoWeekRange, monthRange } from "@aihot/contracts/time";
 import { dailyUrl, itemUrl, periodUrl, siteUrl } from "./links.ts";
 import { publicSourceName } from "./rules.ts";
-import { listedCondition } from "./scope.ts";
+import { listedCondition, unverifiedCondition } from "./scope.ts";
 
 export type { ReportKind };
 
@@ -37,7 +37,7 @@ async function availability(ids: string[]): Promise<Map<string, Availability>> {
   const out = new Map<string, Availability>();
   if (ids.length === 0) return out;
   const rows = await sql<{ id: string; available: boolean; summary: string | null; unverified: boolean; first_party: boolean; source_id: string; source_name: string | null; icon_url: string | null; at: Date | null }[]>`
-    SELECT p.article_id AS id, (${listedCondition(new Date())}) AS available, p.summary, '未经独立核实' = ANY(p.tags) AS unverified, (s.tier = 'T1') AS first_party, p.source_id, s.name AS source_name, s.icon_url,
+    SELECT p.article_id AS id, (${listedCondition(new Date())}) AS available, p.summary, ${unverifiedCondition()} AS unverified, (s.tier = 'T1') AS first_party, p.source_id, s.name AS source_name, s.icon_url,
       coalesce(p.published_at, p.discovered_at) AS at
     FROM publications p LEFT JOIN sources s ON s.id = p.source_id
     WHERE p.article_id IN ${sql(ids)}`;
@@ -222,6 +222,11 @@ function sectionSummary(section: Record<string, any>, avail: Map<string, Availab
   return typeof section.summary === "string" && section.summary ? section.summary : null;
 }
 
+/** New editions freeze this flag. Legacy snapshots may only have it in their copy. */
+function citationUnverified(raw: Record<string, any>, current: Availability | undefined): boolean {
+  return raw.unverified === true || current?.unverified === true || String(raw.summary ?? "").startsWith("【未经独立核实】");
+}
+
 function citationFrom(raw: Record<string, any>, avail: Map<string, Availability>): ReportCitation {
   const id = raw.itemId ?? null;
   const a = id ? avail.get(id) : undefined;
@@ -238,7 +243,7 @@ function citationFrom(raw: Record<string, any>, avail: Map<string, Availability>
     itemId: id,
     title: String(raw.title ?? ""),
     ...metadata,
-    ...(a?.unverified || String(metadata.summary ?? "").startsWith("【未经独立核实】") ? { unverified: true } : {}),
+    ...(citationUnverified(raw, a) ? { unverified: true } : {}),
     sourceName: publicSourceName(metadata.sourceName),
     sourceIconUrl: a?.sourceIcon ? proxiedImage(a.sourceIcon, "avatar") : null,
     ...(iconSrcSet ? { sourceIconSrcSet: iconSrcSet } : {}),
@@ -483,7 +488,7 @@ export async function dailyWithNotes(date: string | "latest") {
   const notes = new Map<string, DailyNote>();
   for (const i of raw.filter(ok)) {
     const related = (i.related ?? []).filter((x: any) => x.itemId && ok(x)).map((x: any) => ({ title: String(x.title), link: itemUrl(x.itemId),
-      ...(avail.get(x.itemId)?.unverified ? { unverified: true } : {}) }));
+      ...(citationUnverified(x, avail.get(x.itemId)) ? { unverified: true } : {}) }));
     const otherSources = Number(i.sources) > 1 ? Number(i.sources) - 1 : 0;
     if (otherSources || related.length || i.followUp) notes.set(links(i).aihot ?? links(i).original, { otherSources, related, followUp: i.followUp ?? null });
   }
@@ -502,6 +507,7 @@ export async function dailyWithNotes(date: string | "latest") {
         items: (s.items ?? []).filter(ok).map((i: any) => ({
           title: String(i.title),
           summary: String(metadata(i).summary ?? ""),
+          ...(citationUnverified(i, avail.get(i.itemId)) ? { unverified: true } : {}),
           source: { name: metadata(i).sourceName },
           links: links(i),
           attribution: attribution(i.itemId ? itemUrl(i.itemId) : url),
@@ -509,7 +515,7 @@ export async function dailyWithNotes(date: string | "latest") {
       })),
       flashes: (c.flashes ?? []).filter(ok).map((i: any) => ({
         title: String(i.title),
-        ...(avail.get(i.itemId)?.unverified || String(metadata(i).summary ?? "").startsWith("【未经独立核实】") ? { unverified: true } : {}),
+        ...(citationUnverified(i, avail.get(i.itemId)) ? { unverified: true } : {}),
         source: { name: metadata(i).sourceName },
         links: links(i),
         publishedAt: metadata(i).publishedAt ?? r.generated_at.toISOString(),
@@ -543,7 +549,7 @@ export async function feedIssues(kind: ReportKind, limit: number): Promise<FeedI
       SELECT key, generated_at, jsonb_build_object(
         'lead', content->'lead', 'leadItemId', content->'leadItemId', 'highlights', content->'highlights',
         'sections', (SELECT coalesce(jsonb_agg(jsonb_build_object('label', s->'label', 'items',
-          (SELECT coalesce(jsonb_agg(jsonb_build_object('itemId', i->'itemId', 'title', i->'title') ORDER BY ord), '[]'::jsonb)
+          (SELECT coalesce(jsonb_agg(jsonb_build_object('itemId', i->'itemId', 'title', i->'title', 'unverified', i->'unverified') ORDER BY ord), '[]'::jsonb)
            FROM jsonb_array_elements(coalesce(s->'items', '[]'::jsonb)) WITH ORDINALITY AS e(i, ord))) ORDER BY sord), '[]'::jsonb)
           FROM jsonb_array_elements(coalesce(content->'sections', '[]'::jsonb)) WITH ORDINALITY AS x(s, sord))) AS content
       FROM reports WHERE kind = 'daily' ORDER BY key DESC LIMIT ${limit}`
@@ -553,7 +559,7 @@ export async function feedIssues(kind: ReportKind, limit: number): Promise<FeedI
         'generator', content->'generator',
         'leadItemId', content->'leadItemId', 'highlights', content->'highlights',
         'themes', (SELECT coalesce(jsonb_agg(jsonb_build_object('heading', t->'heading', 'storyRefs',
-          (SELECT coalesce(jsonb_agg(jsonb_build_object('itemId', i->'itemId', 'title', i->'title') ORDER BY ord), '[]'::jsonb)
+          (SELECT coalesce(jsonb_agg(jsonb_build_object('itemId', i->'itemId', 'title', i->'title', 'unverified', i->'unverified') ORDER BY ord), '[]'::jsonb)
            FROM jsonb_array_elements(coalesce(t->'storyRefs', '[]'::jsonb)) WITH ORDINALITY AS e(i, ord))) ORDER BY tord), '[]'::jsonb)
           FROM jsonb_array_elements(coalesce(content->'themes', '[]'::jsonb)) WITH ORDINALITY AS x(t, tord))) AS content
       FROM reports WHERE kind = ${kind} ORDER BY key DESC LIMIT ${limit}`;
@@ -564,18 +570,19 @@ export async function feedIssues(kind: ReportKind, limit: number): Promise<FeedI
   const leads = kind === "daily" ? await dailyLeads(rows, gone) : null;
   return rows.map((r) => {
     const lead = leads ? leads.get(r.key) : issueLead(r.content, shape, gone);
+    const leadEntry = lead?.itemId ? entriesOf(r.content, shape).find((i) => i.itemId === lead.itemId) : undefined;
     const groups: Array<{ label: unknown; items?: Array<Record<string, any>> }> = kind === "daily"
       ? (r.content.sections ?? []).map((s: any) => ({ label: s.label, items: s.items }))
       : (r.content.themes ?? []).map((t: any) => ({ label: t.heading, items: t.storyRefs }));
     return {
       key: r.key,
       generatedAt: r.generated_at,
-      headline: lead ? `${lead.itemId && avail.get(lead.itemId)?.unverified ? "【未经独立核实】" : ""}${lead.title}` : null,
+      headline: lead ? `${leadEntry && citationUnverified(leadEntry, avail.get(leadEntry.itemId)) ? "【未经独立核实】" : ""}${lead.title}` : null,
       leadParagraph: kind === "daily" ? lead?.leadParagraph ?? null : periodOverview(r.content, kind, gone),
       sections: groups.map((g) => ({
         label: String(g.label),
         items: (g.items ?? []).filter((i) => i.itemId && !gone.has(i.itemId)).map((i) => ({
-          title: `${avail.get(i.itemId)?.unverified ? "【未经独立核实】" : ""}${String(i.title)}`, link: itemUrl(i.itemId),
+          title: `${citationUnverified(i, avail.get(i.itemId)) ? "【未经独立核实】" : ""}${String(i.title)}`, link: itemUrl(i.itemId),
         })),
       })).filter((s) => s.items.length > 0),
     };
@@ -647,6 +654,7 @@ export async function v1Period(kind: PeriodKind, key: string | "latest") {
           return {
             title: String(i.title),
             summary: String(metadata.summary ?? ""),
+            ...(citationUnverified(i, avail.get(i.itemId)) ? { unverified: true } : {}),
             source: { name: metadata.sourceName },
             links: { aihot: i.itemId ? itemUrl(i.itemId) : null, original: metadata.sourceUrl },
             publishedAt: metadata.publishedAt,

@@ -20,13 +20,12 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
 export const meta: Route.MetaFunction = ({ loaderData }) => [{ title: `${loaderData?.source.name ?? "信源"} · ${SITE.name} 后台` }];
 
-type Draft = Pick<AdminSource, "name" | "kind" | "interval_minutes" | "tier" | "participation_mode" | "signal_group_id" | "first_party" | "owner_entity_id" | "site_fulltext" | "syndicate_fulltext"> & { tags: string; config: string };
+type Draft = Pick<AdminSource, "name" | "kind" | "tier" | "participation_mode" | "signal_group_id" | "first_party" | "owner_entity_id" | "site_fulltext" | "syndicate_fulltext"> & { tags: string; config: string };
 
 function draftOf(s: AdminSource): Draft {
   return {
     name: s.name,
     kind: s.kind,
-    interval_minutes: s.interval_minutes,
     tier: s.tier,
     participation_mode: s.participation_mode,
     signal_group_id: s.signal_group_id,
@@ -40,7 +39,7 @@ function draftOf(s: AdminSource): Draft {
 }
 
 export default function SourceDetail({ loaderData }: Route.ComponentProps) {
-  const { source: s, runs, items, stats, history } = loaderData;
+  const { source: s, runs, items, stats, history, collectionPolicyMinutes } = loaderData;
   const { run, pending } = useAdminAction();
   const [draft, setDraft] = useState<Draft>(() => draftOf(s));
   const [draftFor, setDraftFor] = useState(s.updated_at);
@@ -67,7 +66,6 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
       ...draft,
       tags: draft.tags.split(/[,，]/).map((t) => t.trim()).filter(Boolean),
       config,
-      interval_minutes: Number(draft.interval_minutes),
       signal_group_id: draft.signal_group_id || null,
       owner_entity_id: draft.owner_entity_id || null,
     };
@@ -171,8 +169,8 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
                   </Select>
                 </Field>
               )}
-              <Field label="采集间隔（分钟）">
-                <Input type="number" min={1} max={1440} value={draft.interval_minutes} onChange={(e) => setDraft({ ...draft, interval_minutes: Number(e.target.value) })} />
+              <Field label="计划采集间隔" hint="由站点策略管理。失败退避及专项任务会影响实际执行时间。">
+                <p className="text-sm">{collectionPolicyMinutes === null ? "由外部来源提交" : `${collectionPolicyMinutes} 分钟 · 站点策略`}</p>
               </Field>
               <Field label="参与方式" hint="氛围只作热点讨论证据，不单独成为内容">
                 <Select value={draft.participation_mode} onChange={(e) => setDraft({ ...draft, participation_mode: e.target.value })}>
@@ -270,6 +268,19 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
                   ),
                 },
                 { key: "n", label: "发现/新增", align: "right", render: (r) => `${r.found_count ?? "—"}/${r.new_count ?? "—"}` },
+                { key: "listing", label: "入库前筛选", render: (r) => {
+                  const listing = r.detail?.listing;
+                  if (!listing) return "—";
+                  const rejected = Object.values(listing.rejected).reduce((sum, n) => sum + n, 0);
+                  const labels: Record<string, string> = { url: "链接范围", category: "源栏目", requiredTitle: "标题词", requiredText: "标题或摘要词", noise: "噪声规则" };
+                  return <details className="min-w-32">
+                    <summary>筛除 {rejected} · 处理 {listing.stored}</summary>
+                    <p>重复 {listing.duplicates} · 时间／回填限制 {listing.omittedByWindow} · 更新 {listing.revised}</p>
+                    <ul>{Object.entries(listing.rejected).map(([reason, count]) => <li key={reason}>{labels[reason] ?? reason} {count}</li>)}</ul>
+                    {!!listing.workforceRejected && <p>其中职场关键词命中 {listing.workforceRejected} 次</p>}
+                    <ul>{listing.workforceSamples?.map((sample) => <li key={sample.urlKey}>{sample.title}（{labels[sample.reason] ?? sample.reason}）</li>)}</ul>
+                  </details>;
+                } },
                 { key: "ms", label: "耗时", align: "right", render: (r) => duration(r.started_at, r.finished_at) },
               ]}
             />
