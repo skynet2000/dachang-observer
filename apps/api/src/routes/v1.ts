@@ -99,6 +99,12 @@ export function registerV1(app: FastifyInstance) {
     const limit = intParam(q.limit, "limit", 1, 100, 50);
     if (q.cursor !== undefined && q.cursor.length === 0) throw new InvalidCursorError("empty cursor");
     const body = await v1Items({ mode, window, by, category, q: search, limit, cursor: q.cursor ?? null });
+    if (mode === "selected" && q.cursor === undefined) {
+      const alternative = new URLSearchParams({ ...q, mode: "all" });
+      const terms = reply.getHeader("link");
+      const link = `</api/v1/items?${alternative}>; rel="alternate"; type="application/json"; title="All recent public news"`;
+      reply.header("Link", terms ? `${terms}, ${link}` : link);
+    }
     return sendV1(req, reply, body, { etagPrefix: "v1-items", cacheControl: V1_OPERATIONS.items.cacheControl });
   }));
 

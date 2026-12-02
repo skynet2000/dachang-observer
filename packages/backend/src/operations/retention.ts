@@ -36,6 +36,11 @@ export async function dailyRetention(now = new Date()) {
   const leases = await sql`DELETE FROM delivery_leases WHERE expires_at < ${now}`;
   // Scheduled-task history: 30 days (failures 90) is enough for the runs view.
   const runs = await sql`DELETE FROM job_runs WHERE started_at < ${new Date(now.getTime() - 30 * 86400_000)} AND (status IS DISTINCT FROM 'failed' OR started_at < ${new Date(now.getTime() - 90 * 86400_000)})`;
+  // Keep bounded previews of discarded public listings for one week; counts remain useful later.
+  const listingSamples = await sql`UPDATE fetch_runs
+    SET detail = detail #- '{listing,workforceSamples}'
+    WHERE started_at < ${new Date(now.getTime() - 7 * 86400_000)}
+      AND detail->'listing' ? 'workforceSamples'`;
   const monthMs = 30 * 86400_000;
   // Feedback screenshots that only wait to be forwarded (the database then keeps just the Feishu image
   // key). The forwarding sweep gives up after a week; anything older is removed, whether or not
@@ -47,6 +52,7 @@ export async function dailyRetention(now = new Date()) {
     ...modules,
     deletedLeases: leases.count,
     deletedJobRuns: runs.count,
+    trimmedListingSamples: listingSamples.count,
     deletedScreenshots,
     prunedCache,
   };

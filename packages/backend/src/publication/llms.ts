@@ -86,7 +86,7 @@ export function llmsTxt(opts: {
     lines.push(`- [公开 API · 日报列表](${u("/api/v1/dailies")}): 历史日报索引；指定日期使用 /api/v1/dailies/{YYYY-MM-DD}。撤稿会移除引用，缓存过期后再次使用前请带 If-None-Match 验证`);
   }
   if (opts.hasWeekly) {
-    lines.push(`- [公开 API · 最新周报](${u("/api/v1/weeklies/latest")}): 最新一期结构化周报：头条、总述、按栏目分好的一周重点（从当周日报中选出）`);
+    lines.push(`- [公开 API · 最新周报](${u("/api/v1/weeklies/latest")}): 最新一期结构化周报，包含头条、总述和按栏目整理的一周重点`);
     lines.push(`- [公开 API · 周报列表](${u("/api/v1/weeklies")}): 历史周报索引；指定一周使用 /api/v1/weeklies/{YYYY-Www}（ISO 周，例如 2026-W39）`);
   }
   if (opts.hasMonthly) {

@@ -6,7 +6,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { composeDaily, composeDueReports, composeWeekly, composeMonthly } from "@aihot/backend/reports/compose";
-import { feedIssues, loadReport } from "@aihot/backend/publication/reports";
+import { feedIssues, loadReport, v1Period } from "@aihot/backend/publication/reports";
 import { EDITORIAL } from "@aihot/site";
 
 const T = tag();
@@ -66,23 +66,53 @@ test('paused selection still carries unscored news from a daily into weekly and 
 
 test('period writers exclude explicitly unverified posts but retain them in the issue', async () => {
   const uncertain = await item('2024-08-12');
-  await sql`UPDATE publications SET title='未核实独家消息', summary='【未经独立核实】用户自述。' WHERE article_id=${uncertain}`;
+  await sql`UPDATE publications SET title='未核实独家消息', summary='用户自述。', tags=ARRAY['未经独立核实'] WHERE article_id=${uncertain}`;
   await composeDaily('2024-08-12');
   const calls = provider.hits();
   await composeWeekly('2024-W33');
   assert.equal(provider.hits(), calls, 'no model request when the entire issue is unverified');
   assert.deepEqual((await report('weekly', '2024-W33'))!.content.storyOrder, [uncertain]);
+  assert.equal((await report('weekly', '2024-W33'))!.content.themes[0].storyRefs[0].unverified, true);
+  assert.equal((await v1Period('weekly', '2024-W33'))!.report.sections[0]!.items[0]!.unverified, true);
   assert.doesNotMatch((await loadReport('weekly', '2024-W33'))!.overview!, /未核实独家消息/);
   assert.doesNotMatch((await feedIssues('weekly', 10)).find((issue) => issue.key === '2024-W33')!.leadParagraph!, /未核实独家消息/);
 
   const verified = await item('2024-08-13');
   await sql`UPDATE publications SET title='公司公开公告', summary='公司公告内容。' WHERE article_id=${verified}`;
+  const legacy = await item('2024-08-14');
+  await sql`UPDATE publications SET title='旧版职场传闻', summary='【未经独立核实】旧帖。' WHERE article_id=${legacy}`;
   await composeDaily('2024-08-13');
   await composeMonthly('2024-08');
   assert.equal(provider.hits(), calls + 1);
   assert.match(lastUser, /公司公开公告/);
-  assert.doesNotMatch(lastUser, /未核实独家消息|用户自述/);
-  assert.deepEqual(new Set((await report('monthly', '2024-08'))!.content.storyOrder), new Set([verified, uncertain]));
+  assert.doesNotMatch(lastUser, /未核实独家消息|用户自述|旧版职场传闻/);
+  assert.deepEqual(new Set((await report('monthly', '2024-08'))!.content.storyOrder), new Set([verified, uncertain, legacy]));
+});
+
+test('weekly and monthly issues recover public missed events and daily flashes without publishing hidden reports', async () => {
+  const headline = await item('2024-11-12');
+  const flash = await item('2024-11-12');
+  const missed = await item('2024-11-13');
+  const withdrawn = await item('2024-11-13');
+  const unreleased = await item('2024-11-14');
+  await sql`UPDATE publications SET backfill = true WHERE article_id = ${flash}`;
+  await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${withdrawn}`;
+  await sql`UPDATE publications SET visible_after = '2100-01-01' WHERE article_id = ${unreleased}`;
+  await sql`INSERT INTO reports (kind, key, window_start, window_end, content, generated_at)
+    VALUES ('daily', '2024-11-12', now(), now(), ${sql.json({
+      leadItemId: headline, sections: [{ label: 'News', items: [{ itemId: headline }] }],
+      flashes: [{ itemId: flash }, { itemId: withdrawn }, { itemId: unreleased }],
+    })}, now())`;
+  const daily = await report('daily', '2024-11-12');
+  for (const [kind, key, compose] of [['weekly', '2024-W46', composeWeekly], ['monthly', '2024-11', composeMonthly]] as const) {
+    await compose(key);
+    const saved = (await report(kind, key))!.content;
+    assert.equal(saved.leadItemId, headline, 'daily editorial signals still rank the lead');
+    assert.equal(saved.metrics.reportsCovered, 1);
+    assert.equal(saved.storyOrder.length, 3);
+    assert.deepEqual(new Set(saved.storyOrder), new Set([headline, flash, missed]));
+  }
+  assert.deepEqual(await report('daily', '2024-11-12'), daily);
 });
 
 test("automatic retries preserve all three published issue kinds; explicit corrections keep a revision", async () => {

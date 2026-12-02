@@ -317,6 +317,7 @@ function FrontPage({ report, pages, leadStory, count }: { report: ReportDetail; 
         {leadStory && (
           <div className="order-4 mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-ink-3">
             <Source c={leadStory} size={18} />
+            {leadStory.unverified && <UnverifiedBadge />}
             <Coverage c={leadStory} />
             <Original c={leadStory} />
           </div>

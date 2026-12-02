@@ -24,6 +24,10 @@ const pages: Record<string, (base: string) => string> = {
     `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>` +
     ["news/a", "business/b"].map((p) => `<item><title>Entry ${p} ${T}</title><link>https://example.org/rules-${T}/${p}</link><pubDate>${new Date().toUTCString()}</pubDate></item>`).join("") +
     `</channel></rss>`,
+  "/workforce.xml": () => `<rss version="2.0"><channel><title>Workforce</title>
+    <item><title>某平台宣布业务调整</title><description>部分团队暂停补员</description><link>https://example.org/workforce-a?probe=discarded</link></item>
+    <item><title>某平台裁员方案公布</title><description>公布安置与补偿办法</description><link>https://example.org/workforce-b</link></item>
+    </channel></rss>`,
   "/list.html": () => html("", `<ul><li><a href="/p/a-${T}">Short clean title ${T}</a><time>2026-09-20</time></li><li><a href="/p/b-${T}">${LONG}</a></li></ul>`),
   [`/p/a-${T}`]: () =>
     html(`<meta name="description" content="Summary of A"><meta property="article:published_time" content="2026-01-01T00:00:00Z">`, `<h1>Detail heading A</h1><p class="byline"><time datetime="2026-09-21T08:00:00Z">Sep 21</time></p>`),
@@ -54,6 +58,7 @@ process.env.JINA_BASE_URL = base;
 process.env.JINA_API_KEY = "test-key";
 
 const SOURCES = {
+  workforce: { kind: "rss", config: { feedUrl: `${base}/workforce.xml`, ingestNoiseFilter: { requireTitleAnyMatches: ["裁员"] } } },
   unsupported: { kind: "rss", config: { feedUrl: `${base}/feed.xml`, adapter: "feed_cards" } },
   denied: { kind: "rss", config: { feedUrl: `${base}/feed.xml`, denyUrlPrefixes: [`https://example.org/rules-${T}/business/`] } },
   detail: {
@@ -100,6 +105,22 @@ test("a config entry the collector does not implement fails the fetch instead of
 test("feed entries outside the source's URL rules are skipped", async () => {
   assert.equal((await collectSource(id("denied"), { force: true })).status, "ok");
   assert.deepEqual((await articles(id("denied"))).map((a) => a.url), [`https://example.org/rules-${T}/news/a`]);
+});
+
+test("collection records a workplace candidate filtered before material storage", async () => {
+  const source = id("workforce");
+  const result = await collectSource(source, { force: true });
+  assert.equal(result.status, "ok");
+  assert.equal(result.found, 2);
+  assert.equal((await articles(source)).length, 1);
+  const [run] = await sql`SELECT detail FROM fetch_runs WHERE source_id = ${source}`;
+  const trace = run!.detail.listing;
+  assert.equal(trace.workforceRejected, 1);
+  assert.equal(trace.rejected.requiredTitle, 1);
+  assert.equal(trace.stored, 1);
+  assert.equal(trace.workforceSamples[0].title, "某平台宣布业务调整");
+  assert.match(trace.workforceSamples[0].urlKey, /^[\da-f]{16}$/);
+  assert.ok(!JSON.stringify(trace).includes("probe=discarded"));
 });
 
 test("detail rules fill what the listing lacks, and a detail title survives the next listing", async () => {

@@ -1,5 +1,6 @@
 // Reviewed interface labels. Longer public interface copy is filled by the worker's saved translations.
 export const englishUi: Record<string, string> = {
+  "综合报道 · 提及此事": "Roundup · mentions this story",
   "职场热议": "Workplace discussions",
   "公开入口可读取，近 24 小时暂无新帖收录。": "Public sources are reachable. No new discussions were added in the past 24 hours.",
   "最近新增（北京时间）": "Last addition (Beijing time)",

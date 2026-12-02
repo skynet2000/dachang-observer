@@ -8,25 +8,45 @@ import { allowed } from "./web-list.ts";
  * moved by its URL rewrite, without its denied categories and noise. Publication admission happens
  * after article-page enrichment, because a listing need not carry the article's publication date.
  */
-export function admitListing<C extends Candidate>(candidates: C[], source: SourceRow): C[] {
-  return candidates.filter((c) => allowed(c.url, source)).map((c) => rewriteUrl(c, source)).filter((c) => !noiseFiltered(c, source));
+type ListingRejection = "url" | "category" | "requiredTitle" | "requiredText" | "noise";
+
+export function admitListing<C extends Candidate>(
+  candidates: C[],
+  source: SourceRow,
+  rejected?: (candidate: C, reason: ListingRejection) => void,
+): C[] {
+  const kept: C[] = [];
+  for (const candidate of candidates) {
+    if (!allowed(candidate.url, source)) {
+      rejected?.(candidate, "url");
+      continue;
+    }
+    const rewritten = rewriteUrl(candidate, source);
+    const reason = noiseReason(rewritten, source);
+    if (reason) rejected?.(rewritten, reason);
+    else kept.push(rewritten);
+  }
+  return kept;
 }
 
 export function noiseFiltered(c: Candidate, source: SourceRow): boolean {
+  return noiseReason(c, source) !== null;
+}
+
+function noiseReason(c: Candidate, source: SourceRow): ListingRejection | null {
   const f = source.config.ingestNoiseFilter;
   const cats: string[] = c.categories ?? [];
-  if (source.config.denyCategories?.some((d: string) => cats.includes(d))) return true;
-  if (source.config.allowCategories?.length && !source.config.allowCategories.some((a: string) => cats.includes(a))) return true;
-  if (!f) return false;
-  // Case-insensitive: the exemption "agent" keeps "Agent" (words in the lists are lower case).
+  if (source.config.denyCategories?.some((d: string) => cats.includes(d))) return "category";
+  if (source.config.allowCategories?.length && !source.config.allowCategories.some((a: string) => cats.includes(a))) return "category";
+  if (!f) return null;
   const has = (text: string, words: string[] | undefined) => (words ?? []).some((k) => text.includes(k.toLowerCase()));
   const title = c.title.toLowerCase();
   const hay = `${title}\n${(c.excerpt ?? "").toLowerCase()}`;
   // Broad feeds must first match their configured scope; noise exemptions cannot widen it.
-  if (f.requireTitleAnyMatches?.length && !has(title, f.requireTitleAnyMatches)) return true;
-  if (f.requireAnyMatches?.length && !has(hay, f.requireAnyMatches)) return true;
-  if (has(hay, f.keepIfMatches)) return false;
-  return has(title, f.dropMarkersTitleOnly) || has(hay, f.dropMarkers);
+  if (f.requireTitleAnyMatches?.length && !has(title, f.requireTitleAnyMatches)) return "requiredTitle";
+  if (f.requireAnyMatches?.length && !has(hay, f.requireAnyMatches)) return "requiredText";
+  if (has(hay, f.keepIfMatches)) return null;
+  return has(title, f.dropMarkersTitleOnly) || has(hay, f.dropMarkers) ? "noise" : null;
 }
 
 function rewriteUrl<C extends Candidate>(c: C, source: SourceRow): C {

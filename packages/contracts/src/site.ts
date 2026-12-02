@@ -220,6 +220,8 @@ export interface StoryReportView {
   source: SourceRef & { firstParty: boolean };
   publishedAt: string;
   selected: boolean;
+  /** The article mentions this story without serving as evidence of an individual development. */
+  mentionsOnly?: true;
 }
 
 export interface StoryFactView {

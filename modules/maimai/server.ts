@@ -234,7 +234,7 @@ export default {
       key: "maimai.public-leads.quiet", level: "today" as const, owner: true as const,
       title: "职场热议超过 24 小时没有入库新帖", impact: "最近列表可读，但新帖供给不足",
       action: "核对热榜话题变化、实际候选和未入库原因",
-      detail: `本轮新话题 ${publicState.newTopics} 个，读到 ${publicState.found} 条，新增 ${publicState.newPosts} 条；未入库计数 ${JSON.stringify(publicState.rejected)}`,
+      detail: `本轮新话题 ${publicState.newTopics} 个，跟进旧话题 ${publicState.followUpTopics ?? 0} 个，读到 ${publicState.found} 条，新增 ${publicState.newPosts} 条；未入库计数 ${JSON.stringify(publicState.rejected)}`,
       since: publicState.lastNewAt ? new Date(publicState.lastNewAt) : undefined,
     }] : [];
     const [source] = await sql`SELECT last_error, last_ok_at FROM sources

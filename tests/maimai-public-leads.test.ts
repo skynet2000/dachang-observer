@@ -13,6 +13,8 @@ const post = (id="123"): TopicPost => ({ url:`https://maimai.cn/n/content/gossip
 test("public leads require valid share links, workplace scope and observed interaction; missing dates stay missing", () => {
   assert.equal(publicLead(post(),topic)?.publishedAt,null);
   assert.ok(publicLead({...post(),likes:0,comments:5},topic));
+  assert.ok(publicLead({...post(),title:"编制变化",bodyText:"知乎员工称暂停补员，消息尚待核实。"},topic));
+  assert.ok(publicLead({...post(),title:"团队动向",bodyText:"金山办公有团队开始减编，此帖为个人描述。"},topic));
   assert.equal(publicLead({...post(),bodyText:"腾讯员工绩效讨论。".repeat(100)},topic)?.excerpt.length,240);
   for (const change of [{likes:4,comments:4},{likes:NaN},{url:"invalid"},{url:"https://evil.example/n/content/gossip-detail/123?gid=123"},
     {url:post().url.replace("gid=123","gid=999")},{title:"吃饭推荐",bodyText:"周末去哪里吃饭？"},
@@ -21,12 +23,19 @@ test("public leads require valid share links, workplace scope and observed inter
   }
 });
 
-test("HTTP-success placeholders and nonofficial topic links cannot become a hot rank",()=>{
+const topicUrl = (id: string) => `https://maimai.cn/n/content/global-topic?circle_type=9&topic_id=${id}`;
+const rankXml = (ids: string[], lastBuildDate = "") => `<rss><channel>${lastBuildDate ? `<lastBuildDate>${lastBuildDate}</lastBuildDate>` : ""}`
+  + ids.map(id => `<item><link>${topicUrl(id).replace("&", "&amp;")}</link></item>`).join("") + "</channel></rss>";
+
+test("HTTP-success placeholders, stale RSS and nonofficial topic links cannot become a hot rank",()=>{
   assert.throws(()=>publicHotTopics("<rss><channel><item><title>error</title></item></channel></rss>"));
   const xml=(ids:string[],origin="https://maimai.cn")=>`<rss><channel>${ids.map(id=>`<item><link>${origin}/n/content/global-topic?topic_id=${id}</link></item>`).join("")}</channel></rss>`;
   assert.throws(()=>publicHotTopics(xml(["one","two","three"],"https://evil.example")));
   assert.throws(()=>publicHotTopics(xml(["same","same","same"])));
   assert.equal(publicHotTopics(xml(Array.from({length:20},(_,i)=>String(i)))).length,15);
+  const now = Date.parse("2026-12-02T15:00:00+08:00");
+  assert.equal(publicHotTopics(rankXml(["one", "two", "three"], "Wed, 02 Dec 2026 06:30:00 GMT"), now).length, 3);
+  assert.throws(() => publicHotTopics(rankXml(["one", "two", "three"], "Mon, 30 Nov 2026 03:00:00 GMT"), now), /过期/);
 });
 
 test("backup hot list requires recent data and official distinct topic links",()=>{
@@ -117,5 +126,65 @@ test("history pages through the 30-day window and collection removes only expire
     const [{ total, hidden }] = await sql`SELECT count(*)::int AS total, count(*) FILTER (WHERE NOT visible)::int AS hidden FROM maimai_public_leads`;
     assert.equal(total, 52);
     assert.equal(hidden, 1);
+  } finally { process.env.COLLECT_ENABLED = "false"; }
+});
+
+test("public collection merges ranking entries and follows a dropped topic without a session", async () => {
+  process.env.COLLECT_ENABLED = "true";
+  const visited: string[] = [];
+  const posts = async (url: string, view: string, cookie: string | null) => {
+    visited.push(url);
+    assert.equal(view, "share");
+    assert.equal(cookie, null);
+    return url === topicUrl("early") && collectDropped ? [post("9901")] : [];
+  };
+  let rss = rankXml(["early", "five", "six"]);
+  let backup = ["five", "six", "seven"];
+  let collectDropped = false;
+  const listing = async (url: string) => {
+    const body = url.includes("whatshot")
+      ? JSON.stringify({ code: 200, updateTime: new Date().toISOString(), data: backup.map(id => ({ url: topicUrl(id) })) })
+      : rss;
+    return { status: 200, url, headers: new Headers(), body: Buffer.from(body), text: () => body };
+  };
+  try {
+    const first = await collectPublicLeads({ listing, posts });
+    assert.ok("rankedTopics" in first);
+    assert.equal(first.rankedTopics, 4);
+    assert.equal(first.followUpTopics, 0);
+    assert.equal(visited.filter(url => url === topicUrl("five")).length, 1);
+
+    visited.length = 0;
+    collectDropped = true;
+    rss = "<rss><channel><item><title>upstream placeholder</title></item></channel></rss>";
+    const changed = await collectPublicLeads({ listing, posts });
+    assert.ok("rankedTopics" in changed);
+    assert.equal(changed.rankedTopics, 3);
+    assert.equal(changed.followUpTopics, 1);
+    assert.equal(changed.followUpNewPosts, 1);
+    assert.equal(changed.newUndatedPosts, 1);
+    assert.deepEqual(changed.upstreams, { rss: false, whatshot: true });
+    assert.equal(visited.filter(url => url === topicUrl("early")).length, 1);
+
+    const [saved] = await sql`SELECT value FROM settings WHERE key='maimai.public-leads.topics'`;
+    const expired = { ...saved.value, followUp: [{ url: topicUrl("early"), rankedAt: Date.now() - 25 * 3600_000 }] };
+    await sql`UPDATE settings SET value=${sql.json(expired)} WHERE key='maimai.public-leads.topics'`;
+    visited.length = 0;
+    backup = [];
+    const cached = await collectPublicLeads({ listing, posts });
+    assert.ok("rankedTopics" in cached);
+    assert.equal(cached.source, "cache");
+    assert.equal(cached.followUpTopics, 0);
+    assert.equal((await readPublicLeads()).status.ok, false);
+    assert.ok(!visited.includes(topicUrl("early")));
+
+    rss = rankXml(Array.from({ length: 15 }, (_, i) => `current-${i}`));
+    backup = ["extra-one", "extra-two", "extra-three"];
+    visited.length = 0;
+    const full = await collectPublicLeads({ listing, posts });
+    assert.ok("rankedTopics" in full);
+    assert.equal(full.rankedTopics, 18);
+    assert.equal(full.followUpTopics, 0);
+    assert.equal(visited.length, 18);
   } finally { process.env.COLLECT_ENABLED = "false"; }
 });

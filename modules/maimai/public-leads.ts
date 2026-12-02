@@ -11,42 +11,57 @@ const BACKUP = "https://api.whatshot.top/pro-communities/maimai-hot";
 const RECENT_DAYS = 7;
 const HISTORY_DAYS = 30;
 const LEADS_PER_PAGE = 50;
+const RANK_LIMIT = 18;
+const FOLLOW_UP_LIMIT = 3;
 export const PUBLIC_LEAD_QUIET_MS = 24 * 3600_000;
 
-async function readBackupTopics() {
-  const response = await fetchListing(BACKUP, { timeoutMs: 12000 });
-  if (response.status !== 200) throw new Error(`备用热榜 HTTP ${response.status}`);
-  return publicBackupHotTopics(JSON.parse(response.text()));
+type RankedTopic = { url: string; rankedAt: number };
+type RankSnapshot = { topics: string[]; fetchedAt: number; followUp?: RankedTopic[] };
+
+async function readRank(url: string, parse: (text: string) => string[], listing: typeof fetchListing) {
+  const response = await listing(url, { timeoutMs: 12_000 });
+  if (response.status !== 200) throw new Error(`公开热榜 HTTP ${response.status}`);
+  return parse(response.text());
 }
 
-async function readTopics(errors: string[]) {
-  try {
-    const r = await fetchListing(FEED, { timeoutMs: 12000 });
-    if (r.status !== 200) throw new Error(`公开热榜 HTTP ${r.status}`);
-    const primary = publicHotTopics(r.text());
-    const backup = await readBackupTopics().catch(() => []);
-    const topics = [...new Set([...primary, ...backup])].slice(0, 18);
-    const source = topics.length > primary.length ? "rss+whatshot" : "rss";
-    await saveTopics(topics, source);
-    return { topics, source };
-  } catch {
-    try {
-      const topics = await readBackupTopics();
-      await saveTopics(topics, "whatshot");
-      return { topics, source: "whatshot" };
-    } catch (error) {
-      const [cached] = await sql`SELECT value FROM settings WHERE key=${STATE+".topics"}`;
-      if (!cached || Date.now()-cached.value.fetchedAt > 2*86400000) throw error;
-      errors.push("两个公开热榜入口均不可用，正在跟踪48小时内已核验的话题");
-      return { topics: cached.value.topics as string[], source: "cache" };
+function followUpTopics(previous: RankSnapshot | undefined, topics: string[], now: number): RankedTopic[] {
+  if (!previous) return [];
+  const scheduled = new Set(topics);
+  return [
+    ...previous.topics.map(url => ({ url, rankedAt: previous.fetchedAt })),
+    ...(previous.followUp ?? []),
+  ].filter(({ url, rankedAt }) => {
+    if (scheduled.has(url) || rankedAt < now - PUBLIC_LEAD_QUIET_MS || rankedAt > now) return false;
+    scheduled.add(url);
+    return true;
+  }).slice(0, FOLLOW_UP_LIMIT);
+}
+
+async function readTopics(previous: RankSnapshot | undefined, errors: string[], listing: typeof fetchListing) {
+  const [rss, whatshot] = await Promise.allSettled([
+    readRank(FEED, publicHotTopics, listing),
+    readRank(BACKUP, text => publicBackupHotTopics(JSON.parse(text)), listing),
+  ]);
+  const primary = rss.status === "fulfilled" ? rss.value : [];
+  const backup = whatshot.status === "fulfilled" ? whatshot.value : [];
+  const upstreams = { rss: rss.status === "fulfilled", whatshot: whatshot.status === "fulfilled" };
+  const now = Date.now();
+  const topics = [...new Set([...primary, ...backup])].slice(0, RANK_LIMIT);
+  if (!topics.length) {
+    if (!previous || now - previous.fetchedAt > 2 * PUBLIC_LEAD_QUIET_MS || previous.fetchedAt > now) {
+      throw new Error("两个公开热榜入口均无有效结果，且没有可用缓存");
     }
+    errors.push("两个公开热榜入口均不可用，正在跟踪48小时内已核验的话题");
+    const cachedTopics = previous.topics.slice(0, RANK_LIMIT);
+    return { topics: cachedTopics, followUp: followUpTopics(previous, cachedTopics, now), source: "cache", upstreams };
   }
-}
 
-async function saveTopics(topics: string[], source: string) {
-  const value = { topics, source, fetchedAt: Date.now() };
+  const source = primary.length ? (backup.some(url => !primary.includes(url)) ? "rss+whatshot" : "rss") : "whatshot";
+  const followUp = followUpTopics(previous, topics, now);
+  const value = { topics, source, fetchedAt: now, followUp };
   await sql`INSERT INTO settings(key,value,updated_by) VALUES(${STATE+".topics"},${sql.json(value)},'maimai-public-collector')
     ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=now()`;
+  return { topics, followUp, source, upstreams };
 }
 
 function officialTopics(links: string[]): string[] {
@@ -64,8 +79,15 @@ function officialTopics(links: string[]): string[] {
   return [...topics].slice(0, 15);
 }
 
-export function publicHotTopics(xml: string): string[] {
+export function publicHotTopics(xml: string, now = Date.now()): string[] {
   const $ = load(xml, { xmlMode: true });
+  const timestamp = $("channel > lastBuildDate").first().text().trim();
+  if (timestamp) {
+    const built = Date.parse(timestamp);
+    if (!Number.isFinite(built) || built > now + 5 * 60_000 || built < now - PUBLIC_LEAD_QUIET_MS) {
+      throw new Error("公开热榜 RSS 过期或更新时间无效");
+    }
+  }
   return officialTopics($("item link").toArray().map(item => $(item).text()));
 }
 
@@ -99,19 +121,26 @@ export function publicLead(post: TopicPost, topic: string, now = Date.now()) {
   return typeof result === "string" ? null : result;
 }
 
-export async function collectPublicLeads(readers: { topics?: () => Promise<string[]>; posts?: typeof fetchTopicPosts } = {}) {
+export async function collectPublicLeads(readers: { topics?: () => Promise<string[]>; posts?: typeof fetchTopicPosts; listing?: typeof fetchListing } = {}) {
   if (process.env.COLLECT_ENABLED !== "true") return { skipped: true };
   let found = 0, kept = 0;
   const errors: string[] = [];
   const seen = new Set<string>();
   try {
-    const [previous] = await sql<{ value: { topics?: string[] } }[]>`SELECT value FROM settings WHERE key=${STATE + ".topics"}`;
-    const { topics, source } = readers.topics ? { topics: await readers.topics(), source: "test" } : await readTopics(errors);
+    const [previous] = await sql<{ value: RankSnapshot }[]>`SELECT value FROM settings WHERE key=${STATE + ".topics"}`;
+    const { topics, followUp, source, upstreams } = readers.topics
+      ? { topics: (await readers.topics()).slice(0, RANK_LIMIT), followUp: [], source: "test", upstreams: null }
+      : await readTopics(previous?.value, errors, readers.listing ?? fetchListing);
     const newTopics = topics.filter(topic => !previous?.value.topics?.includes(topic)).length;
     const rejected = { link: 0, interaction: 0, lowInteraction: 0, date: 0, scope: 0, duplicate: 0 };
     let newPosts = 0;
+    let followUpNewPosts = 0;
+    let newUndatedPosts = 0;
     let readable = 0;
-    for (const topic of topics.slice(0,18)) {
+    const ranked = new Set(topics);
+    const followUpUrls = followUp.slice(0, RANK_LIMIT - ranked.size).map(({ url }) => url);
+    const scheduled = [...ranked, ...followUpUrls];
+    for (const topic of scheduled) {
       try {
         const posts = await (readers.posts ?? fetchTopicPosts)(topic,"share",null);
         readable++;
@@ -126,7 +155,11 @@ export async function collectPublicLeads(readers: { topics?: () => Promise<strin
             ON CONFLICT(post_id) DO UPDATE SET likes=EXCLUDED.likes,comments=EXCLUDED.comments,last_seen_at=now(),
               published_at=coalesce(maimai_public_leads.published_at,EXCLUDED.published_at)
             RETURNING first_seen_at = last_seen_at AS is_new`;
-          newPosts += Number(saved?.is_new ?? false);
+          if (saved?.is_new) {
+            newPosts++;
+            if (!ranked.has(topic)) followUpNewPosts++;
+            if (!lead.publishedAt) newUndatedPosts++;
+          }
           kept++;
         }
       } catch (error) { errors.push(error instanceof Error ? error.message : String(error)); }
@@ -134,7 +167,8 @@ export async function collectPublicLeads(readers: { topics?: () => Promise<strin
     if (!readable) throw new Error(errors[0] ?? "没有可读的公开话题");
     await sql`DELETE FROM maimai_public_leads WHERE first_seen_at < now()-${HISTORY_DAYS}::int*interval '1 day'`;
     const [latest] = await sql<{ last_new_at: Date | null }[]>`SELECT max(first_seen_at) AS last_new_at FROM maimai_public_leads WHERE visible`;
-    const result = { found, kept, newPosts, newTopics, rejected, lastNewAt: latest?.last_new_at?.toISOString() ?? null, readable, topics: topics.length, source };
+    const result = { found, kept, newPosts, newTopics, newUndatedPosts, rejected, lastNewAt: latest?.last_new_at?.toISOString() ?? null,
+      readable, topics: scheduled.length, rankedTopics: ranked.size, followUpTopics: followUpUrls.length, followUpNewPosts, source, upstreams };
     await saveState({ ...result, ok: errors.length === 0, checkedAt: new Date().toISOString(), errors: errors.slice(0,3) });
     return { ...result, errors };
   } catch (error) {

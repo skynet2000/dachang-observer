@@ -1,7 +1,7 @@
 // Source administration: list, detail, preview (fetch without storing), edit, create with
 // duplicate checks, pause/resume and manual collection. Every change is audited.
 import { z } from "zod";
-import { SOURCE_DEFAULTS } from "@aihot/site";
+import { SOURCE_DEFAULTS, collectionIntervalMinutes, MAIMAI_COLLECTION } from "@aihot/site";
 import type { AdminSource, AdminSourceCreated, AdminSourceDetail, AdminSourcePreview, AdminSourceRow, AdminSources, BeforeJson } from "@aihot/contracts/admin";
 import { REPLACEABLE_SOURCE_KINDS } from "@aihot/contracts/admin";
 import { audit, auditHistory, Conflict } from "../audit.ts";
@@ -72,7 +72,8 @@ export async function sourceDetail(id: string): Promise<BeforeJson<AdminSourceDe
     auditHistory(`source:${id}`),
     sql<{ value: Record<string, unknown> }[]>`SELECT value FROM settings WHERE key = ${republishKey(id)}`,
   ]);
-  return { source, runs, items, stats: stats!, history, republish: republish?.value ?? null };
+  const collectionPolicyMinutes = source.kind === "external" && id !== MAIMAI_COLLECTION.sourceId ? null : collectionIntervalMinutes(id);
+  return { source, collectionPolicyMinutes, runs, items, stats: stats!, history, republish: republish?.value ?? null };
 }
 
 /** A stored source fetched now without storing anything; null when there is no such source. */
@@ -155,6 +156,10 @@ export async function updateSource(id: string, input: { patch: unknown; version:
         if (patch.config!.publishedAfter !== undefined && Date.parse(String(patch.config!.publishedAfter)) < Date.parse(String(boundary))) throw new UnsupportedConfig("调整采集方式不能扩大既有发布时间范围");
         patch.config!.publishedAfter ??= boundary;
       }
+    }
+    // Older admin clients may still send their displayed interval on unrelated edits.
+    if (patch.interval_minutes !== undefined && (before.kind !== "external" || id === MAIMAI_COLLECTION.sourceId)) {
+      patch.interval_minutes = collectionIntervalMinutes(id);
     }
     // Kept in the admin shape for existing clients, but no independent first-party setting remains.
     if (patch.tier !== undefined || patch.first_party !== undefined) patch.first_party = (patch.tier ?? before.tier) === "T1";
@@ -260,6 +265,7 @@ export async function findDuplicateSource(kind: string, config: Record<string, u
 export async function createSource(input: unknown, actor: string): Promise<BeforeJson<AdminSourceCreated>> {
   const s = CreateSchema.parse(input);
   s.first_party = s.tier === "T1";
+  if (s.kind !== "external" || s.id === MAIMAI_COLLECTION.sourceId) s.interval_minutes = collectionIntervalMinutes(s.id);
   assertSupportedConfig(s.kind, s.config);
   return sql.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('admin-source-identity'))`;

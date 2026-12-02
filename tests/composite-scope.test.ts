@@ -13,6 +13,7 @@ import { mergeStoryInto } from "@aihot/backend/events/merge";
 import { publishArticle } from "@aihot/backend/publication/publish";
 import { loadPool } from "@aihot/backend/publication/pool";
 import { loadGroupReports } from "@aihot/backend/publication/groups";
+import { loadStoryDetail } from "@aihot/backend/publication/stories";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 
 after(async () => { await stopBoss(); await closeDb(); });
@@ -128,6 +129,11 @@ test("an audited reprint of one dispute joins its original without folding an un
   const [fact] = await sql`INSERT INTO facts(public_id,story_id,title) VALUES (${factId},${story!.id},'秦朔再回应') RETURNING id`;
   await sql`INSERT INTO fact_articles(fact_id,article_id,role) VALUES (${fact!.id},${ids[0]!},'primary')`;
   await publishArticle(ids[0]!);
+  await sql`INSERT INTO fact_articles(fact_id,article_id,role) VALUES (${fact!.id},${ids[2]!},'mention')`;
+  const storyDetail = await loadStoryDetail(story!.id, now);
+  assert.equal(storyDetail?.timeline.find(r => r.id === ids[2])?.mentionsOnly, true);
+  assert.equal(storyDetail?.latestReport?.id, ids[0]);
+  assert.equal(storyDetail?.officialReports.some(r => r.id === ids[2]), false);
   const q={channel:'all' as const,category:null,tag:key,now};
   assert.equal((await loadPool(q)).total,3,'the mistaken composite initially produces a duplicate card');
   await overrideFields(ids[1]!,{fields:{scope:'single'},version:0,reason:'原文核对为同一篇争议报道的转载'},'scope-test');

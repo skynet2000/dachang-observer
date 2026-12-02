@@ -4,9 +4,15 @@ import { READER_CATEGORIES } from "../site.ts";
 
 /** Collection outcomes and publication outcomes are separate evidence. */
 export async function coverageSnapshot(start: Date, end: Date) {
-  const [pipeline] = await sql<{ successful_runs: number; impaired_sources: number; backlog: number; unclassified_workplace: number }[]>`
+  const [pipeline] = await sql<{ successful_runs: number; impaired_sources: number; backlog: number; unclassified_workplace: number; workforce_filtered: number }[]>`
     SELECT
-      (SELECT count(*)::int FROM fetch_runs WHERE started_at >= ${start} AND started_at < ${end} AND status='ok') AS successful_runs,
+      (SELECT count(*)::int FROM fetch_runs r JOIN sources s ON s.id=r.source_id
+        WHERE r.started_at >= ${start} AND r.started_at < ${end} AND r.status='ok'
+          AND s.enabled AND s.participation_mode='editorial') AS successful_runs,
+      (SELECT coalesce(sum((r.detail->'listing'->>'workforceRejected')::int),0)::int
+        FROM fetch_runs r JOIN sources s ON s.id=r.source_id
+        WHERE r.started_at >= ${start} AND r.started_at < ${end}
+          AND s.enabled AND s.participation_mode='editorial') AS workforce_filtered,
       (SELECT count(*)::int FROM sources WHERE enabled AND participation_mode='editorial'
         AND (kind <> 'external' OR id='external-maimai-posts') AND
         (health='failing' OR last_ok_at IS NULL AND created_at < now()-interval '4 hours'
@@ -27,6 +33,7 @@ export async function coverageSnapshot(start: Date, end: Date) {
     if (!published) {
       if (pipeline!.backlog) status = "处理积压，暂不能判定无稿";
       else if (["jobs","workplace"].includes(section.key) && pipeline!.unclassified_workplace) status = "存在未分类职场稿，需复核";
+      else if (["jobs", "workplace"].includes(section.key) && pipeline!.workforce_filtered) status = "有职场相关信号在入库前被筛掉，需复核";
       else if (pipeline!.impaired_sources) status = "采集覆盖不完整，暂不能判定无稿";
       else if (!pipeline!.successful_runs) status = "没有成功采集记录，暂不能判定无稿";
       else status = "采集处理未见异常，暂未发现合格新稿";
