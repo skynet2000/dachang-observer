@@ -56,15 +56,16 @@ export function meta({ loaderData }: Route.MetaArgs) {
   const path = listPath("/all", { ...(f && filterParams(f)), q, tab: q && f?.tab === "relevance" ? "relevance" : null, page: page > 1 ? page : null });
   const title = `${q ? `搜索：${q}` : ALL_TITLE}${page > 1 ? ` · 第 ${page} 页` : ""}`;
   const noindex = !!q || hasFeedFilters(f);
+  const home = !EDITORIAL.selectionEnabled && path === "/all";
   return pageMeta({
-    title,
+    title: home ? SITE.homeTitle : title,
     omitDocumentTitle: !q && page === 1,
-    description: `${SITE.name} 收录的${subjectAfter("全部", "相关动态")}，可按栏目与标签筛选，支持中英文搜索。`,
+    description: home ? SITE.newsDescription : `${SITE.name} 收录的${subjectAfter("全部", "相关动态")}，可按栏目与标签筛选，支持中英文搜索。`,
     path,
     noindex,
     jsonLd: noindex ? undefined : [
-      ...(!EDITORIAL.selectionEnabled && path === "/all" ? siteLd() : []),
-      itemListLd(path, title, loaderData?.data.items.map((i) => i.title) ?? []),
+      ...(home ? siteLd() : []),
+      itemListLd(path, title, loaderData?.data.items ?? []),
     ],
   });
 }

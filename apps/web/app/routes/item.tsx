@@ -69,7 +69,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
       articleLd({ path: `/items/${item.id}`, headline: item.title, description: item.summary, publishedAt: item.publishedAt, image: `/og/items/${item.id}.png`, basedOn: item.links.original }),
       breadcrumbLd([
         { name: SITE.name, path: "/" },
-        { name: EDITORIAL.selectionEnabled && item.selected ? "精选" : "全部动态", path: EDITORIAL.selectionEnabled && item.selected ? "/" : "/all" },
+        ...(EDITORIAL.selectionEnabled && !item.selected ? [{ name: "全部动态", path: "/all" }] : []),
         { name: item.title, path: `/items/${item.id}` },
       ]),
     ],

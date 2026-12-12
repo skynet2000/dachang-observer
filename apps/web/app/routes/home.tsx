@@ -43,8 +43,8 @@ export function meta(args: Route.MetaArgs) {
   if (!EDITORIAL.selectionEnabled) return allMeta(args as never);
   const loaderData = args.loaderData as {data: TimelineResponse; filters: ReturnType<typeof readFilters>} | undefined;
   const path = listPath("/", loaderData ? filterParams(loaderData.filters) : {});
-  const titles = loaderData?.data.cards.map((c) => c.item.title) ?? [];
-  return pageMeta({ path, omitDocumentTitle: true, noindex: hasFeedFilters(loaderData?.filters), jsonLd: path === "/" ? [...siteLd(), itemListLd("/", "精选", titles)] : undefined });
+  const items = loaderData?.data.cards.map((c) => c.item) ?? [];
+  return pageMeta({ path, omitDocumentTitle: true, noindex: hasFeedFilters(loaderData?.filters), jsonLd: path === "/" ? [...siteLd(), itemListLd("/", "精选", items)] : undefined });
 }
 
 export default function Home() {
