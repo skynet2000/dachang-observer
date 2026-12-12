@@ -51,3 +51,32 @@ test("网经社 uses article URLs and publication dates for platform work, exclu
     ["https://imgs-b2b.100ec.cn/Home/detail--6666238.html", "2026-11-27T01:25:10.000Z"],
   ]);
 });
+
+test("workforce listings keep publication times and filter out entertainment and recruitment ads", () => {
+  const date = "2026-12-11 13:00";
+  const cases = [
+    ["web-pedaily-workplace", "/202612/123.shtml", `<li class="h-news"><div class="txt"><h3><a href="/202612/123.shtml">大厂年终奖调整</a></h3><span class="date">${date}</span></div></li>`],
+    ["web-gamersky-workplace", "/tech/202612/123.shtml", `<ul class="pictxt">${["微软游戏工作室裁员", "男星遭解雇", "招聘简章：游戏公司校招"].map((title, i) => `<li><div class="tit"><a class="tt" href="/tech/202612/${123 + i}.shtml">${title}</a></div><div class="tem"><span class="time">${date}</span></div></li>`).join("")}</ul>`],
+    ["web-3dm-workplace", "/news/202612/123.html", `<ul class="Revision_list"><li class="selectpost"><div class="text"><a class="bt" href="/news/202612/123.html">某游戏工作室关闭</a></div><div class="bq"><span class="time">${date}</span></div></li></ul>`],
+  ] as const;
+  for (const [id, path, html] of cases) {
+    const source = sources.find(s => s.id === id)!;
+    const items = admitListing(fromHtml(html, source.config.url, source), source);
+    assert.deepEqual(items.map(x => [x.url, x.publishedAt?.toISOString()]), [[new URL(path, source.config.url).href, "2026-12-11T05:00:00.000Z"]]);
+  }
+});
+
+test("workplace feeds admit staff changes, not product launches or unrelated layoffs", () => {
+  for (const [id, title] of [
+    ["rss-huxiu", "或波及1.5万人，AI掀起SaaS裁员风暴"],
+    ["rss-36kr-domestic-articles", "或波及1.5万人，AI掀起SaaS裁员风暴"],
+    ["rss-woshipm-workplace", "产品经理岗位变化"],
+    ["rss-gamesindustry-jobs", "Publisher laying off majority of staff"],
+    ["rss-gamedeveloper-workplace", "Game workers ratify union contract"],
+  ] as const) {
+    const source = sources.find(s => s.id === id)!;
+    const url = new URL("123", source.config.allowUrlPrefixes?.[0] ?? source.config.feedUrl).href;
+    const articles = [title, "New console launch", "鞋类品牌裁员"].map(title => ({ title, url }));
+    assert.deepEqual(admitListing(articles, source), [articles[0]]);
+  }
+});

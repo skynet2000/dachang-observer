@@ -8126,6 +8126,7 @@
         },
         "ingestNoiseFilter": {
           "requireTitleAnyMatches": [
+            "SaaS裁员",
             "阿里",
             "淘宝",
             "天猫",
@@ -8851,6 +8852,7 @@
         },
         "ingestNoiseFilter": {
           "requireTitleAnyMatches": [
+            "SaaS裁员",
             "阿里",
             "淘宝",
             "天猫",
@@ -10229,6 +10231,188 @@
           ]
         }
       }
+    },
+    {
+      "id": "web-pedaily-workplace",
+      "name": "投资界 · 企业用工与组织",
+      "kind": "web_list",
+      "config": {
+        "url": "https://news.pedaily.cn/",
+        "parseMode": "html",
+        "itemSelector": "li.h-news",
+        "linkSelector": ".txt h3 a",
+        "publishedAtSelector": ".txt .date",
+        "publishedAtUtcOffset": "+08:00",
+        "allowUrlPrefixes": ["https://news.pedaily.cn/"],
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-04T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 2,
+          "initialBackfillMonths": 1
+        },
+        "ingestNoiseFilter": {
+          "requireTitleAnyMatches": ["裁员", "裁撤", "被裁", "减员", "缩编", "岗位削减", "裁掉", "招聘冻结", "冻结招聘", "停招", "停止招聘", "裁减", "招聘计划", "校招", "社招", "扩招", "外包清退", "转岗", "补偿金", "赔偿金", "N+1", "薪酬", "年终奖", "降薪", "调薪", "薪资", "涨薪", "绩效", "全员信", "组织调整", "架构调整", "人才流动", "离职", "解雇", "辞退", "欠薪", "加班", "竞业", "招聘", "人才大迁徙"],
+          "dropMarkersTitleOnly": ["抽奖", "周报", "早报", "招聘简章", "招聘会", "岗位推荐", "招聘公告", "高薪诚聘", "课程报名"]
+        }
+      },
+      "tier": "T2",
+      "owner_entity_id": null,
+      "signal_group_id": "media-pedaily",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["国内", "职场"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "web-gamersky-workplace",
+      "name": "游民星空 · 游戏与科技用工",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.gamersky.com/news/",
+        "parseMode": "html",
+        "itemSelector": "ul.pictxt li",
+        "linkSelector": ".tit a.tt",
+        "publishedAtSelector": ".tem .time",
+        "publishedAtUtcOffset": "+08:00",
+        "allowUrlPrefixes": ["https://www.gamersky.com/news/", "https://www.gamersky.com/tech/"],
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-04T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 2,
+          "initialBackfillMonths": 1
+        },
+        "ingestNoiseFilter": {
+          "requireTitleAnyMatches": ["裁员", "裁撤", "被裁", "减员", "缩编", "岗位削减", "裁掉", "招聘冻结", "冻结招聘", "停招", "停止招聘", "裁减", "招聘计划", "校招", "社招", "扩招", "外包清退", "转岗", "补偿金", "赔偿金", "N+1", "薪酬", "年终奖", "降薪", "调薪", "薪资", "涨薪", "绩效", "全员信", "组织调整", "架构调整", "人才流动", "离职", "解雇", "辞退", "欠薪", "加班", "竞业", "解散工作室", "工作室解散", "工作室关闭", "关闭工作室", "关停工作室", "工作室关停", "团队解散", "大规模招聘"],
+          "dropMarkersTitleOnly": ["抽奖", "周报", "早报", "招聘简章", "招聘会", "岗位推荐", "招聘公告", "高薪诚聘", "课程报名", "男星", "女星", "球员", "主帅", "主教练"]
+        }
+      },
+      "tier": "T2",
+      "owner_entity_id": null,
+      "signal_group_id": "media-gamersky",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["国内", "职场", "游戏"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "web-3dm-workplace",
+      "name": "3DM · 游戏行业用工",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.3dmgame.com/news/",
+        "parseMode": "html",
+        "itemSelector": ".Revision_list li.selectpost",
+        "linkSelector": ".text a.bt",
+        "publishedAtSelector": ".bq .time",
+        "publishedAtUtcOffset": "+08:00",
+        "allowUrlPrefixes": ["https://www.3dmgame.com/news/"],
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-04T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 2,
+          "initialBackfillMonths": 1
+        },
+        "ingestNoiseFilter": {
+          "requireTitleAnyMatches": ["裁员", "裁撤", "被裁", "减员", "缩编", "岗位削减", "裁掉", "招聘冻结", "冻结招聘", "停招", "停止招聘", "裁减", "招聘计划", "校招", "社招", "扩招", "外包清退", "转岗", "补偿金", "赔偿金", "N+1", "薪酬", "年终奖", "降薪", "调薪", "薪资", "涨薪", "绩效", "全员信", "组织调整", "架构调整", "人才流动", "离职", "解雇", "辞退", "欠薪", "加班", "竞业", "解散工作室", "工作室解散", "工作室关闭", "关闭工作室", "关停工作室", "工作室关停", "团队解散", "大规模招聘"],
+          "dropMarkersTitleOnly": ["抽奖", "周报", "早报", "招聘简章", "招聘会", "岗位推荐", "招聘公告", "高薪诚聘", "课程报名"]
+        }
+      },
+      "tier": "T2",
+      "owner_entity_id": null,
+      "signal_group_id": "media-3dm",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["国内", "职场", "游戏"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-woshipm-workplace",
+      "name": "人人都是产品经理 · 职场",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.woshipm.com/category/zhichang/feed",
+        "allowUrlPrefixes": ["https://www.woshipm.com/zhichang/"],
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-04T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 2,
+          "initialBackfillMonths": 1
+        },
+        "ingestNoiseFilter": {
+          "requireAnyMatches": ["互联网", "大厂", "产品经理", "程序员", "研发岗", "运营岗", "AI岗", "软件", "电商", "字节", "腾讯", "阿里", "美团", "京东", "小红书", "快手", "拼多多", "百度", "网易", "滴滴"],
+          "requireTitleAnyMatches": ["裁员", "裁撤", "被裁", "减员", "缩编", "岗位削减", "裁掉", "招聘冻结", "冻结招聘", "停招", "停止招聘", "裁减", "招聘计划", "校招", "社招", "扩招", "外包清退", "转岗", "补偿金", "赔偿金", "N+1", "薪酬", "年终奖", "降薪", "调薪", "薪资", "涨薪", "绩效", "全员信", "组织调整", "架构调整", "人才流动", "离职", "解雇", "辞退", "欠薪", "加班", "竞业", "招聘", "岗位融合", "在招", "岗位变化"],
+          "dropMarkersTitleOnly": ["抽奖", "周报", "早报", "招聘简章", "招聘会", "岗位推荐", "招聘公告", "高薪诚聘", "课程报名"]
+        }
+      },
+      "tier": "T2",
+      "owner_entity_id": null,
+      "signal_group_id": "platform-woshipm",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["国内", "职场"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-gamesindustry-jobs",
+      "name": "GamesIndustry.biz · 游戏行业用工",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.gamesindustry.biz/feed",
+        "allowUrlPrefixes": ["https://www.gamesindustry.biz/"],
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-04T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 2,
+          "initialBackfillMonths": 1
+        },
+        "ingestNoiseFilter": {
+          "requireTitleAnyMatches": ["layoff", "lay off", "lays off", "laid off", "laying off", "redundan", "job cuts", "cut jobs", "jobs cut", "headcount", "workforce reduction", "staff cuts", "staff reportedly affected", "studio closure", "closure of", "voluntary resignations", "hiring freeze", "severance", "shutting down", "shuts down", "unionize", "collective bargaining", "unpaid wages", "shutdown of", "studio shutdown", "studio shuts", "studio to close", "closing down", "workers ratify", "ratifies union", "ratify union"]
+        }
+      },
+      "tier": "T2",
+      "owner_entity_id": null,
+      "signal_group_id": "media-gamesindustry",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["海外", "游戏", "职场"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-gamedeveloper-workplace",
+      "name": "Game Developer · 游戏行业用工",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.gamedeveloper.com/rss.xml",
+        "allowUrlPrefixes": ["https://www.gamedeveloper.com/"],
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-04T16:00:00Z",
+        "_aihot": {
+          "initialBackfillLimit": 2,
+          "initialBackfillMonths": 1
+        },
+        "ingestNoiseFilter": {
+          "requireTitleAnyMatches": ["layoff", "lay off", "lays off", "laid off", "laying off", "redundan", "job cuts", "cut jobs", "jobs cut", "headcount", "workforce reduction", "staff cuts", "staff reportedly affected", "studio closure", "closure of", "voluntary resignations", "hiring freeze", "severance", "shutting down", "shuts down", "unionize", "collective bargaining", "unpaid wages", "shutdown of", "studio shutdown", "studio shuts", "studio to close", "closing down", "workers ratify", "ratifies union", "ratify union"]
+        }
+      },
+      "tier": "T2",
+      "owner_entity_id": null,
+      "signal_group_id": "media-gamedeveloper",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["海外", "游戏", "职场"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
     }
   ]
 }

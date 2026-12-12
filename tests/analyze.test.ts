@@ -8,13 +8,14 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
-import { analyzeArticle, buildMaterial, loadAnalyzeInput, normalizeAnalysis, normalizeStructure, StructureSchema, tierThreshold, UNDERSTAND_FLOOR } from "@aihot/backend/editorial/analyze";
+import { analyzeArticle, buildMaterial, loadAnalyzeInput, normalizeAnalysis, normalizeStructure, STRUCTURE_SYSTEM, StructureSchema, tierThreshold, UNDERSTAND_FLOOR } from "@aihot/backend/editorial/analyze";
 import { publishArticle } from "@aihot/backend/publication/publish";
 import { queueProcessing } from "@aihot/backend/jobs/content";
 import { QUEUES, stopBoss } from "@aihot/backend/jobs/queue";
 import { compactAnswerFirstSummary, enforceIdentity, MAX_BODY_CHARS, parseTranslateOutput } from "@aihot/backend/editorial/writing";
 import { READER_WORDING } from "@aihot/industry/wording";
-import { ITEM_TYPES } from "@aihot/industry/taxonomy";
+import { READER_CATEGORIES } from "@aihot/site";
+import { CATEGORIES, ITEM_TYPES } from "@aihot/industry/taxonomy";
 
 const T = tag();
 const SOURCE = `test-analyze-${T}`;
@@ -305,4 +306,11 @@ test('pausing selection skips both score calls and deep selected writing, preser
     assert.deepEqual([again!.output!.score,again!.output!.selected,again!.output!.reasonZh],[79,true,'保留原有编辑判断']);
     assert.equal(calls('PAUSED').includes('score'), false);
   } finally { EDITORIAL.selectionEnabled = enabled; }
+});
+
+test("the structure prompt includes complete reader guides without historical categories", () => {
+  for (const c of CATEGORIES) {
+    const active = READER_CATEGORIES.some(r => r.key === c.key);
+    assert.equal(STRUCTURE_SYSTEM.includes(`- ${c.key}（${c.label}）：${c.guide}`), active, c.key);
+  }
 });
