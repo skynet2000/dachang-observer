@@ -2,6 +2,9 @@ import { sql } from "@aihot/backend/db";
 import type { ServerModule } from "@aihot/backend/modules";
 import { READER_CATEGORIES } from "../site.ts";
 
+const unclassifiedWorkplace = () => sql`eligible AND visibility='public' AND category IS NULL
+  AND title ~ '(招聘|校招|社招|裁员|薪酬|绩效|年终奖|欠薪)'`;
+
 /** Collection outcomes and publication outcomes are separate evidence. */
 export async function coverageSnapshot(start: Date, end: Date) {
   const [pipeline] = await sql<{ successful_runs: number; impaired_sources: number; backlog: number; unclassified_workplace: number; workforce_filtered: number }[]>`
@@ -19,9 +22,8 @@ export async function coverageSnapshot(start: Date, end: Date) {
           OR last_ok_at < now()-make_interval(mins => greatest(interval_minutes*2,120)+15))) AS impaired_sources,
       (SELECT count(*)::int FROM articles WHERE processing_state IN ('new','failed')
         AND discovered_at < now()-interval '2 hours' AND discovered_at > now()-interval '2 days') AS backlog,
-      (SELECT count(*)::int FROM publications WHERE eligible AND visibility='public' AND category IS NULL
-        AND discovered_at >= ${start} AND discovered_at < ${end}
-        AND title ~ '(招聘|校招|社招|裁员|薪酬|绩效|年终奖|欠薪)') AS unclassified_workplace
+      (SELECT count(*)::int FROM publications WHERE ${unclassifiedWorkplace()}
+        AND discovered_at >= ${start} AND discovered_at < ${end}) AS unclassified_workplace
   `;
   const counts = await sql`SELECT category,count(*)::int AS n FROM publications
     WHERE eligible AND visibility='public' AND (NOT selected OR visible_after<=now())
@@ -55,10 +57,12 @@ export default {
       impact: section.status,
       action: "核查信源成功记录、处理积压和分类结果，不能按正常空栏处理",
     }));
-    if (snapshot.unclassified_workplace) findings.push({
+    // A rolling window describes supply. An unresolved public omission does not expire at midnight or after 24 h.
+    const [pending] = await sql`SELECT count(*)::int AS n FROM publications WHERE ${unclassifiedWorkplace()}`;
+    if (pending!.n) findings.push({
       key: "coverage.unclassified-workplace", level: "today" as const,
       title: "职场报道存在空分类",
-      impact: `${snapshot.unclassified_workplace} 篇招聘或待遇相关公开稿未归入栏目，可能造成栏目漏收`,
+      impact: `${pending!.n} 篇招聘或待遇相关公开稿未归入栏目，可能造成栏目漏收`,
       action: "复核原文和模型分类，不能直接按标题批量归类",
     });
     return findings;
