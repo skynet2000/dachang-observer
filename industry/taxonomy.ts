@@ -25,6 +25,14 @@ export const CATEGORIES = [
   { key: "paper", label: "研究", feedLabel: "研究报告", section: "经营与资本", guide: "历史身份保留；新资料不因论文或研究报告形式选择此类。按研究主要事实归六个主类之一，论文/研究作为标签；保留样本与适用范围。" },
 ] as const satisfies ReadonlyArray<{ key: string; label: string; feedLabel?: string; section: string; guide: string; commentary?: true; legacySections?: readonly string[] }>;
 
+/** Only fill a missing category when the main action and a verified source quote agree. */
+export function payResponseCategory(action: string, evidence: string, tags: readonly string[]) {
+  if (!tags.includes("薪酬绩效") || !tags.includes("劳动权益")) return null;
+  if (/裁员|招聘|减员|补偿|处罚|立法|监管|征求意见/.test(action + evidence)) return null;
+  const response = /回应.{0,24}(?:薪酬|工资)(?:管理|制度|核算|发放)/;
+  return response.test(action) && response.test(evidence) ? "workplace" : null;
+}
+
 /**
  * 这个行业最受关注的一类发布（AI 行业是新模型）：日报报头的“N 个新模型”、改分类后修订已出的报告都按它数。
  * category 是类别，tag 是标签，两者都对上才算；unit 接在数字后面。

@@ -50,7 +50,24 @@ class OperationsTests(unittest.TestCase):
         self.assertIn('异常：后台心跳中断', first.get_content())
         self.assertIn('恢复：后台心跳中断', last.get_content())
         self.assertEqual(first['To'], 'owner@example.com')
-        self.assertIn('大厂观察', first['Subject'])
+        self.assertEqual(first['Subject'], '大厂观察｜新增异常 1 项')
+        self.assertEqual(last['Subject'], '大厂观察｜恢复 1 项')
+
+    def test_docker_inspection_failure_only_preserves_service_findings(self):
+        service = {'service.worker': {'title':'worker stopped'}}
+        state, raised, recovered = notify.transition({'active':{**service, **FAULT}}, {'host.docker': {}})
+        self.assertEqual(state['active'], service)
+        self.assertEqual(recovered, FAULT)
+        self.assertFalse(raised)
+
+    def test_failed_inspection_does_not_recover_previous_findings(self):
+        self.run_check(FAULT)
+        self.run_check(FAULT)
+        self.run_check({'tasks.inspect': {'title':'后台任务状态无法读取'}})
+        self.run_check(FAULT)
+        self.assertEqual(self.client.send_message.call_count, 1)
+        self.run_check({})
+        self.assertIn('恢复：后台心跳中断', self.client.send_message.call_args.args[0].get_content())
 
     def test_ambiguous_delivery_is_not_repeated(self):
         self.run_check(FAULT)

@@ -77,6 +77,18 @@ def probe():
 
 def transition(state, findings):
     previous = state.get('active', {})
+    # Failure to read a group of checks is not evidence that its incidents recovered.
+    if 'tasks.inspect' in findings or 'host.docker' in findings:
+        findings = dict(findings)
+        for key, row in previous.items():
+            if key.startswith('service.'):
+                if 'host.docker' in findings:
+                    findings.setdefault(key, row)
+            elif 'tasks.inspect' in findings and key not in (
+                'tasks.inspect', 'host.docker', 'site.health', 'backup.stale',
+                'changji-backup.service', 'changji-cost-mail.service'
+            ):
+                findings.setdefault(key, row)
     streaks = {key:state.get('streaks', {}).get(key, 0)+1 for key in findings}
     active = {key:row for key,row in findings.items() if key in previous or streaks[key]>=2}
     raised = {key:row for key,row in active.items() if key not in previous}
@@ -89,7 +101,12 @@ def message(raised, recovered, sender, recipient, at):
     msg['From'] = sender
     msg['To'] = recipient
     msg['Date'] = format_datetime(at)
-    msg['Subject'] = f'大厂观察｜运行异常 {len(raised)} 项 · 恢复 {len(recovered)} 项'
+    changes = []
+    if raised:
+        changes.append(f'新增异常 {len(raised)} 项')
+    if recovered:
+        changes.append(f'恢复 {len(recovered)} 项')
+    msg['Subject'] = '大厂观察｜' + ' · '.join(changes)
     msg['Message-ID'] = f'<changji-ops-{at.strftime("%Y%m%d%H%M%S%f")}@innews.site>'
     lines = ['检查时间（北京时间）：'+at.strftime('%Y-%m-%d %H:%M:%S')]
     for label, rows in (('异常', raised), ('恢复', recovered)):

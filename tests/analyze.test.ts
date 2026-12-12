@@ -139,6 +139,22 @@ test("the first copy stands when the provider refuses the mend, the mend changes
   }
 });
 
+test("a grounded company pay response with a missing category belongs in workplace", async () => {
+  const evidence = "比亚迪今日在投资者互动平台回应劳务派遣及薪酬管理相关问题，称公司已建立覆盖薪酬核算与发放全流程的内部控制机制";
+  const input = (await loadAnalyzeInput(await article("PAY", { title: "比亚迪回应劳务派遣及薪酬管理问题", bodyText: evidence })))!;
+  const fact = { title: input.title, subject: "比亚迪", action: "回应劳务派遣及薪酬管理相关问题", evidence };
+  const result = (changes = {}) => normalizeStructure(StructureSchema.parse({
+    category: null, scope: "single", tags: ["行业动态", "劳动权益", "薪酬绩效"], fact, ...changes,
+  }), input).category;
+  assert.equal(result(), "workplace");
+  assert.equal(result({ category: "jobs" }), "jobs");
+  assert.equal(result({ scope: "composite" }), null);
+  assert.equal(result({ fact: { ...fact, evidence: "公司宣布涨薪" } }), null);
+  assert.equal(result({ fact: { ...fact, action: "发布第三季度财报" } }), null);
+  assert.equal(result({ fact: { ...fact, action: "回应裁员和薪酬争议" } }), null);
+  assert.equal(result({ tags: ["行业动态"] }), null);
+});
+
 test("structure retains grounded conditions, rejects invented or unseen quotes, and does not infer missing scope", async () => {
   const input = (await loadAnalyzeInput(await article("CONDITIONS", {
     bodyText: "Preview is free for Pro users until October 10.\n" + "x".repeat(11000) + "\nOnly available in the US. " + "x".repeat(MAX_BODY_CHARS) + "This late detail was not sent.",

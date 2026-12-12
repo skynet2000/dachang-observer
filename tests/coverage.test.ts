@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { sql, closeDb } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
-import { coverageSnapshot } from "../site/modules/coverage.ts";
+import coverage, { coverageSnapshot } from "../site/modules/coverage.ts";
 
 after(closeDb);
 test("a quiet section distinguishes successful rejection, missing collection, source failures, backlog and unclassified publications", async () => {
@@ -30,7 +30,13 @@ test("a quiet section distinguishes successful rejection, missing collection, so
   await sql`INSERT INTO publications(article_id,source_id,title,channel,url,eligible,discovered_at,timeline_at,published_at,sort_at)
     VALUES(${item.articleId},'coverage-test','招聘观察','news','https://example.org/coverage',true,now(),now(),now(),now())`;
   assert.match((await jobs()).status,/未分类职场稿/);
+  const issue = async () => (await coverage.followUps(Date.now())).find(f => f.key === "coverage.unclassified-workplace");
+  assert.ok(await issue());
+  await sql`UPDATE publications SET discovered_at=now()-interval '25 hours' WHERE article_id=${item.articleId}`;
+  assert.equal((await coverageSnapshot(start,end)).unclassified_workplace, 0);
+  assert.ok(await issue(), "leaving the daily window does not fix a missing category");
   await sql`UPDATE publications SET category='jobs' WHERE article_id=${item.articleId}`;
+  assert.equal(await issue(), undefined);
   assert.equal((await jobs()).published,1);
   assert.equal((await jobs()).status,"已有合格新稿");
 });
