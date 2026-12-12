@@ -11,11 +11,11 @@ import { after, before, test } from "node:test";
 import * as cheerio from "cheerio";
 import type { FeedItemSummary, ReportCitation, ReportDetail, ReportKind, SiteItemDetail, StoryDetail } from "@aihot/contracts/site";
 import { SITE, withSubject } from "@aihot/site";
-import { articleLd, readFilters, reportLd } from "../apps/web/app/lib/seo.ts";
+import { articleLd, itemListLd, readFilters, reportLd } from "../apps/web/app/lib/seo.ts";
 import { startWebServer, type WebServer } from "../apps/web/tests/web-server.ts";
 
 const at = "2026-10-04T08:00:00.000Z";
-const item: FeedItemSummary = { id: "metadata-fixture", title: "可核实的测试报道", summary: "报道摘要", reason: null, source: { name: "Fixture" }, publishedAt: at, timelineAt: at, category: "ai-models", tags: [], score: 80, selected: true, channel: "news", x: null };
+const item: FeedItemSummary = { indexable: true, id: "metadata-fixture", title: "可核实的测试报道", summary: "报道摘要", reason: null, source: { name: "Fixture" }, publishedAt: at, timelineAt: at, category: "ai-models", tags: [], score: 80, selected: true, channel: "news", x: null };
 const detail: SiteItemDetail = { ...item, x: null, originalTitle: null, links: { original: "https://example.org/report" }, discoveredAt: at, story: null, readingMode: "full", author: null, body: { zh: "<p>可核实的测试正文。</p>", original: null, zhKind: "original", complete: true }, outline: [], relatedStories: [], topics: [], indexable: true, markdownAvailable: true, group: null, hasTranslation: false, bodyLanguage: "zh" };
 const citation = (available: boolean): ReportCitation => ({ itemId: available ? item.id : "withdrawn", title: available ? item.title : "已撤下的旧头条", summary: item.summary, sourceName: item.source.name, sourceUrl: detail.links.original, sourceIconUrl: null, firstParty: true, publishedAt: at, available });
 const report = (kind: ReportKind): ReportDetail => ({ kind, key: kind === "daily" ? "2026-10-04" : kind === "weekly" ? "2026-W40" : "2026-10", issueNumber: 1, title: `${SITE.name} 测试刊物`, generatedAt: at, lead: { title: "本期已验证的重要变化", leadParagraph: "本期的导读与依据。" }, leadItemId: item.id, overview: null, highlights: [citation(true)], sections: [], flashes: [], cover: null, metrics: {}, readingMinutes: 1, prev: null, next: null });
@@ -53,6 +53,25 @@ async function page(path: string) {
 function structured($: cheerio.CheerioAPI): Array<Record<string, unknown>> {
   return $("script[type='application/ld+json']").toArray().flatMap((node) => JSON.parse($(node).text()));
 }
+
+test("the canonical homepage identifies the brand and points to its articles", async () => {
+  const $ = await page("/all");
+  assert.equal($("title").text(), "大厂观察 · 资讯");
+  assert.equal($("meta[property='og:title']").attr("content"), SITE.homeTitle);
+  assert.match($("meta[name=description]").attr("content")!, /大厂观察.*裁员.*招聘/);
+  const data = structured($);
+  const site = data.find(entry => entry["@type"] === "WebSite")!;
+  assert.equal(site.name, SITE.name);
+  assert.equal(site.url, web.origin + "/all");
+  assert.equal(site.alternateName, "Dachang Observer");
+  const list = data.find(entry => entry["@type"] === "ItemList")!;
+  assert.equal((list.itemListElement as { url: string }[])[0]?.url, web.origin + "/items/" + item.id);
+});
+
+test("structured lists respect the publication decision on each article", () => {
+  const list = itemListLd("/all", "资讯", [item, { ...item, indexable: false }, { ...item, indexable: undefined }]);
+  assert.deepEqual(list.itemListElement.map(entry => !!entry.url), [true, false, false]);
+});
 
 test("filtered feeds keep their exact content address but leave indexing to the public landing pages", async () => {
   for (const base of ["/", "/all"]) for (const query of ["category=ai-models", "tag=Agent", "category=paper&tag=Agent"]) {
@@ -112,6 +131,10 @@ test("a report without an edited lead uses only a still-public visible highlight
 test("article metadata has a representative image and does not invent an update timestamp", async () => {
   const $ = await page(`/items/${item.id}`);
   const article = structured($).find((entry) => entry["@type"] === "NewsArticle")!;
+  const crumbs = structured($).find(entry => entry["@type"] === "BreadcrumbList")!;
+  const links = (crumbs.itemListElement as { item: string }[]).map(c => c.item);
+  assert.equal(links[0], web.origin + "/all");
+  assert.equal(new Set(links).size, links.length);
   assert.equal(article.image, `${web.origin}/og/items/${item.id}.png`);
   assert.equal(article.datePublished, at);
   assert.equal("dateModified" in article, false);

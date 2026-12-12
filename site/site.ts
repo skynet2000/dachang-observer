@@ -38,6 +38,8 @@ export const SITE = {
   subject: "互联网",
   /** 首页的完整标题（浏览器标签、搜索结果）。 */
   homeTitle: "大厂观察 — 互联网公司与职场动态",
+  alternateName: "Dachang Observer",
+  newsDescription: "大厂观察 · 看懂大厂，看见职场。跟踪互联网公司的裁员与招聘、薪酬绩效、组织调整、经营竞争与政策监管。按事件梳理最新进展，附原文出处和每日简报。",
   /** 主题目录页（/topics）的标题。 */
   topicsTitle: "互联网主题：公司、产品与行业变化",
   /** 反馈表单输入框里的示例。 */

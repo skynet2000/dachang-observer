@@ -17,6 +17,7 @@ export function siteUrl(): string {
 
 const HOME_TITLE = SITE.homeTitle;
 const SITE_DESCRIPTION = SITE.description;
+const homeUrl = () => EDITORIAL.selectionEnabled ? siteUrl() : `${siteUrl()}/all`;
 
 export interface PageMetaInput {
   title?: string | null;
@@ -109,7 +110,7 @@ export function organizationLd() {
     "@type": "Organization",
     "@id": `${base}/#organization`,
     name: SITE.organization.name,
-    url: base,
+    url: homeUrl(),
     logo: `${base}/icon.png`,
     ...(founder ? {
       founder: {
@@ -129,7 +130,7 @@ export function breadcrumbLd(items: Array<{ name: string; path: string }>) {
   return {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
-    itemListElement: items.map((it, i) => ({ "@type": "ListItem", position: i + 1, name: it.name, item: `${base}${it.path}` })),
+    itemListElement: items.map((it, i) => ({ "@type": "ListItem", position: i + 1, name: it.name, item: it.path === "/" ? homeUrl() : `${base}${it.path}` })),
   };
 }
 
@@ -148,8 +149,9 @@ export function siteLd() {
       "@type": "WebSite",
       "@id": `${base}/#website`,
       name: SITE.name,
-      url: base,
-      description: SITE_DESCRIPTION,
+      alternateName: SITE.alternateName,
+      url: homeUrl(),
+      description: EDITORIAL.selectionEnabled ? SITE_DESCRIPTION : SITE.newsDescription,
       inLanguage: SITE.locale,
       publisher: orgRef(),
     },
@@ -161,7 +163,7 @@ export function siteLd() {
       description: EDITORIAL.selectionEnabled
         ? `${subjectAfter("持续更新的中文", "行业动态")}：每条附中文摘要、评分与原文出处，${subjectAfter("另有每日精选与", "日报")}，可通过 RSS 与公开 API 获取。`
         : `${subjectAfter("持续更新的中文", "行业动态")}：每条附中文摘要与原文出处，同一事件合并展示，并提供${withSubject("日报")}，可通过 RSS 与公开 API 获取。`,
-      url: EDITORIAL.selectionEnabled ? base : `${base}/all`,
+      url: homeUrl(),
       license: `${base}/terms`,
       inLanguage: SITE.locale,
       isAccessibleForFree: true,
@@ -182,19 +184,19 @@ export function siteLd() {
   ];
 }
 
-/**
- * A list's entries by their visible titles. No entry URLs: item pages are mostly noindex, and a
- * list item must point at an indexable page; the list itself is the signal.
- */
-export function itemListLd(path: string, name: string, titles: string[]) {
-  const names = titles.slice(0, 30);
+/** Match the rendered list, leaving unapproved detail addresses out of structured data. */
+export function itemListLd(path: string, name: string, items: { id: string; title: string; indexable?: boolean }[]) {
+  const base = siteUrl();
   return {
     "@context": "https://schema.org",
     "@type": "ItemList",
     name: `${SITE.name} · ${name}`,
-    url: `${siteUrl()}${path}`,
-    numberOfItems: names.length,
-    itemListElement: names.map((n, i) => ({ "@type": "ListItem", position: i + 1, name: n })),
+    url: `${base}${path}`,
+    numberOfItems: items.length,
+    itemListElement: items.map((item, i) => ({
+      "@type": "ListItem", position: i + 1, name: item.title,
+      ...(item.indexable ? { url: `${base}/items/${item.id}` } : {}),
+    })),
   };
 }
 
