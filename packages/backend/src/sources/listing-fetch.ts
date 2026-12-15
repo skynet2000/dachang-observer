@@ -5,7 +5,7 @@ import { guardedFetch, type GuardedFetchOptions, type GuardedResponse } from "..
 const RETRY_DELAY_MS = 1000;
 const TRANSIENT_CODES = new Set(["ECONNRESET", "EPIPE", "ETIMEDOUT", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
 
-function transientTransport(error: unknown): boolean {
+export function transientTransport(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   if (error.name === "TimeoutError" || TRANSIENT_CODES.has((error as NodeJS.ErrnoException).code ?? "")) return true;
   if (error instanceof AggregateError) return error.errors.length > 0 && error.errors.every(transientTransport);

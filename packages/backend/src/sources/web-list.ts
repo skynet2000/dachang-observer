@@ -396,6 +396,9 @@ export async function fetchDetail(url: string, source: SourceRow, need: DetailNe
     const res = await fetchListing(url, { timeoutMs: 20_000 });
     if (res.status !== 200) throw new FetchError(`HTTP ${res.status} for detail`, res.status);
     html = res.text();
+    if (html.includes("正在进行安全检测") && html.includes("系统正在检测当前网络环境") && !/<article\b/i.test(html)) {
+      throw new FetchError("detail returned a verification page");
+    }
     if (need.body && isHtmlDocument(res.headers.get("content-type"), html)) {
       try { body = readable(html, res.url, offset); }
       catch { /* A failed extraction must not discard the detail metadata. */ }

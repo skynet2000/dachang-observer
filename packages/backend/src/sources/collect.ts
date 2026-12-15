@@ -8,6 +8,7 @@ import { sha256 } from "../lib/ids.ts";
 import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
 import { queueProcessing } from "../jobs/content.ts";
 import { BudgetExceededError, completeReceipt } from "../providers/receipts.ts";
+import { transientTransport } from "./listing-fetch.ts";
 import { fetchRss } from "./rss.ts";
 import { fetchDetail, fetchWebList, isCallToActionTitle, needsTitle, type DetailNeed } from "./web-list.ts";
 import { unsupportedConfig } from "./config-keys.ts";
@@ -282,7 +283,11 @@ export async function collectSource(sourceId: string, opts: { force?: boolean } 
   } catch (error) {
     if (shutdownSignal.signal.aborted) throw error;
     const message = String(error instanceof Error ? error.message : error).slice(0, 1000);
-    await recordFetch(sql, sourceId, run!.id, { found, created, detail, error: message, budget: error instanceof BudgetExceededError });
+    // One transient failure should not double the gap for a rolling news list.
+    // Repeated failures, rate limits and access refusals retain normal backoff.
+    const transient = transientTransport(error) || (error instanceof FetchError && [500, 502, 503, 504].includes(error.status ?? 0));
+    const maxBackoffMinutes = transient && !source.fail_count && source.kind !== "x_search" ? source.interval_minutes : undefined;
+    await recordFetch(sql, sourceId, run!.id, { found, created, detail, error: message, budget: error instanceof BudgetExceededError, maxBackoffMinutes });
     return { sourceId, status: "failed", found, created, revised, error: message };
   }
 }
