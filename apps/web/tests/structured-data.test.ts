@@ -82,3 +82,16 @@ test("paused selection permanently redirects the duplicate home to the canonical
   assert.equal((html.match(/rel="canonical"/g) ?? []).length, 1);
   assert.match(html, new RegExp(`rel="canonical" href="${web.origin}/all"`));
 });
+
+test("only primary category landing pages are discoverable, with distinct titles and canonicals", async () => {
+  for (const [key, label] of Object.entries({ jobs: "裁员与招聘", workplace: "职场与组织", industry: "经营与竞争", policy: "政策与监管" })) {
+    const path = "/all?category=" + key;
+    const html = await (await fetch(web.origin + path)).text();
+    assert.doesNotMatch(html, /noindex/);
+    assert.ok(html.includes("<title>大厂观察 · " + label + "</title>"));
+    assert.ok(html.includes('rel="canonical" href="' + web.origin + path + '"'));
+  }
+  for (const query of ["category=jobs&page=2", "category=jobs&tag=HC", "category=jobs&q=test"]) {
+    assert.match(await (await fetch(web.origin + "/all?" + query)).text(), /noindex/);
+  }
+});

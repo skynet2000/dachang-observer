@@ -3,7 +3,7 @@ import type { ServerModule } from "@aihot/backend/modules";
 import { READER_CATEGORIES } from "../site.ts";
 
 const unclassifiedWorkplace = () => sql`eligible AND visibility='public' AND category IS NULL
-  AND title ~ '(招聘|校招|社招|裁员|薪酬|绩效|年终奖|欠薪)'`;
+  AND title ~ '(招聘|校招|社招|裁员|裁撤|缩编|暂停补员|撤销岗位|离职补偿|经济补偿|冻结编制|团队解散|调薪|薪酬|绩效|年终奖|欠薪)'`;
 
 /** Collection outcomes and publication outcomes are separate evidence. */
 export async function coverageSnapshot(start: Date, end: Date) {

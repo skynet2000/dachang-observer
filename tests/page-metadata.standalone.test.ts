@@ -74,12 +74,15 @@ test("structured lists respect the publication decision on each article", () => 
 });
 
 test("filtered feeds keep their exact content address but leave indexing to the public landing pages", async () => {
-  for (const base of ["/", "/all"]) for (const query of ["category=ai-models", "tag=Agent", "category=paper&tag=Agent"]) {
+  for (const base of ["/", "/all"]) for (const query of ["tag=Agent", "category=paper&tag=Agent"]) {
     const $ = await page(`${base}?${query}&utm_source=fixture&anchorAt=old&deep=1`);
     assert.equal($("meta[name=robots]").attr("content"), "noindex, follow", `${base}?${query}`);
-    assert.equal($("link[rel=canonical]").attr("href"), `${web.origin}/all?${query.replace("category=ai-models", "category=industry").replace("category=paper", "category=industry")}`);
+    assert.equal($("link[rel=canonical]").attr("href"), `${web.origin}/all?${query.replace("category=paper", "category=industry")}`);
     assert.ok($("main").text().includes(item.title));
   }
+  const legacy = await page("/all?category=ai-models&utm_source=fixture");
+  assert.equal(legacy("link[rel=canonical]").attr("href"), `${web.origin}/all?category=industry`);
+  assert.equal(legacy("meta[name=robots]").attr("content"), undefined);
   const $ = await page("/all?q=Claude&tab=relevance&page=2&anchorAt=old");
   assert.equal($("meta[name=robots]").attr("content"), "noindex, follow");
   assert.equal($("link[rel=canonical]").attr("href"), `${web.origin}/all?q=Claude&tab=relevance&page=2`);

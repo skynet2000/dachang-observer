@@ -185,7 +185,7 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
           FROM articles a JOIN sources s ON s.id=a.source_id AND s.participation_mode='editorial'
           LEFT JOIN publications p ON p.article_id=a.id
           WHERE a.discovered_at >= ${since} AND a.discovered_at <= ${new Date(now)} AND NOT a.backfill
-            AND a.title ~* '(裁员|裁撤|缩编|裁减岗位|冻结招聘|招聘冻结|离职补偿|经济补偿|遣散|停止招聘|layoffs?|hiring freez|job cuts|redundancies)'
+            AND a.title ~* '(裁员|裁撤|缩编|裁减岗位|缩减编制|暂停补员|团队解散|冻结招聘|招聘冻结|离职补偿|经济补偿|遣散|停止招聘|layoffs?|hiring freez|job cuts|redundancies)'
         )
         SELECT (SELECT count(*)::int FROM publications WHERE category='jobs' AND eligible AND visibility='public' AND NOT backfill
                 AND sort_at >= ${since} AND sort_at <= ${new Date(now)}) AS published,
@@ -194,8 +194,8 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
           count(*) FILTER (WHERE processing_state IN ('new','failed'))::int AS pending,
           count(*) FILTER (WHERE eligible AND visibility='public' AND NOT backfill AND category IS DISTINCT FROM 'jobs')::int AS other_category
         FROM candidates`;
-      if (coverage && coverage.published <= 1) out.push({
-        key: "content.jobs-coverage", level: "later", title: "裁员与招聘近 24 小时更新偏少",
+      if (coverage && (coverage.published <= 1 || coverage.pending + coverage.other_category + coverage.blocked > 0)) out.push({
+        key: "content.jobs-coverage", level: "later", title: coverage.published <= 1 ? "裁员与招聘近 24 小时更新偏少" : "裁员或缩编候选需复核",
         detail: `公开 ${coverage.published} 条。按原稿标题粗筛裁员、补偿与招聘收缩，发现 ${coverage.found} 条，筛除 ${coverage.blocked} 条，待处理或失败 ${coverage.pending} 条，发布到其他栏目 ${coverage.other_category} 条。`,
         action: "发现少则核对信源覆盖。若有候选，先复核准入和分栏",
       });

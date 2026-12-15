@@ -2,7 +2,7 @@
 // deadline; a saved copy may bridge a restart only for the remainder of that original lifetime.
 import { mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { ABOUT, ACCESS, AGENT, EDITORIAL, POLICY, SITE } from "@aihot/site";
+import { ABOUT, ACCESS, AGENT, EDITORIAL, POLICY, READER_CATEGORIES, SITE } from "@aihot/site";
 import { config, REPO_ROOT } from "../config.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
 import { loadChangelog } from "../site/meta.ts";
@@ -52,9 +52,13 @@ export async function loadDiscoveryEntries(at = new Date(), limits?: { urls: num
     ) citations ON true ORDER BY r.kind, r.key DESC`;
   const reportRevision = (kind: string) => sha256(stableJson(reports.filter((r) => r.kind === kind)));
   const topics = await topicPageCounts(at, !limits);
+  const categories = await sql<{ category: string }[]>`SELECT DISTINCT p.category FROM publications p
+    WHERE ${listedCondition(at)} AND p.category IS NOT NULL`;
   entries.push(
     ...(EDITORIAL.selectionEnabled ? [{ loc: "/", revision: activity?.selected ?? "", changefreq: "hourly", priority: 1 }] : []),
     { loc: "/all", revision: activity?.listed ?? "", changefreq: "hourly", priority: EDITORIAL.selectionEnabled ? 0.9 : 1 },
+    ...READER_CATEGORIES.filter(c => categories.some(row => c.members.some(key => key === row.category)))
+      .map(c => ({ loc: `/all?category=${c.key}`, revision: sha256(stableJson(c)), changefreq: "hourly" as const, priority: 0.9 })),
     { loc: "/daily", revision: reportRevision("daily"), changefreq: "daily", priority: 0.9 },
     { loc: "/hot", revision: limits ? undefined : sha256(stableJson((await latestHotRanking())?.entries ?? [])), changefreq: "hourly", priority: 0.9 },
     { loc: "/daily/archive", revision: reportRevision("daily"), changefreq: "daily", priority: 0.7 },

@@ -13,6 +13,8 @@ const post = (id="123"): TopicPost => ({ url:`https://maimai.cn/n/content/gossip
 test("public leads require valid share links, workplace scope and observed interaction; missing dates stay missing", () => {
   assert.equal(publicLead(post(),topic)?.publishedAt,null);
   assert.ok(publicLead({...post(),likes:0,comments:5},topic));
+  assert.ok(publicLead({...post(),title:"组织变化",bodyText:"爱奇艺部门解散，有人被优化。"},topic));
+  assert.equal(publicLead({...post(),title:"退款",bodyText:"闲鱼订单退款赔偿金到账。"},topic), null);
   assert.ok(publicLead({...post(),title:"编制变化",bodyText:"知乎员工称暂停补员，消息尚待核实。"},topic));
   assert.ok(publicLead({...post(),title:"团队动向",bodyText:"金山办公有团队开始减编，此帖为个人描述。"},topic));
   assert.equal(publicLead({...post(),bodyText:"腾讯员工绩效讨论。".repeat(100)},topic)?.excerpt.length,240);
@@ -35,6 +37,11 @@ test("HTTP-success placeholders, stale RSS and nonofficial topic links cannot be
   assert.equal(publicHotTopics(xml(Array.from({length:20},(_,i)=>String(i)))).length,15);
   const now = Date.parse("2026-12-02T15:00:00+08:00");
   assert.equal(publicHotTopics(rankXml(["one", "two", "three"], "Wed, 02 Dec 2026 06:30:00 GMT"), now).length, 3);
+  const clock = Date.parse("2026-12-15T05:32:56Z");
+  const skew = rankXml(["one", "two", "three"], "Tue, 15 Dec 2026 11:00:08 GMT");
+  assert.equal(publicHotTopics(skew, clock, "Tue, 15 Dec 2026 03:03:45 GMT").length, 3);
+  assert.throws(() => publicHotTopics(skew, clock, "Tue, 15 Dec 2026 01:03:45 GMT"));
+  assert.throws(() => publicHotTopics(skew, clock));
   assert.throws(() => publicHotTopics(rankXml(["one", "two", "three"], "Mon, 30 Nov 2026 03:00:00 GMT"), now), /过期/);
 });
 
@@ -186,5 +193,24 @@ test("public collection merges ranking entries and follows a dropped topic witho
     assert.equal(full.rankedTopics, 18);
     assert.equal(full.followUpTopics, 0);
     assert.equal(visited.length, 18);
+  } finally { process.env.COLLECT_ENABLED = "false"; }
+});
+
+test("dropped topics remain available for rotation within the public request cap", async () => {
+  process.env.COLLECT_ENABLED = "true";
+  const rank = Array.from({length:15}, (_, i) => "now" + i);
+  const previous = { topics: Array.from({length:10}, (_, i) => topicUrl("old" + i)), fetchedAt: Date.now() };
+  const listing = async (url: string) => {
+    const body = url.includes("whatshot") ? "{}" : rankXml(rank);
+    return { status: 200, url, headers: new Headers(), body: Buffer.from(body), text: () => body };
+  };
+  try {
+    await sql`UPDATE settings SET value=${sql.json(previous)} WHERE key='maimai.public-leads.topics'`;
+    const result = await collectPublicLeads({ listing, posts: async () => [] });
+    assert.ok("rankedTopics" in result);
+    assert.equal(result.topics, 18);
+    assert.equal(result.followUpTopics, 3);
+    const [saved] = await sql`SELECT value FROM settings WHERE key='maimai.public-leads.topics'`;
+    assert.equal(saved!.value.followUp.length, 10);
   } finally { process.env.COLLECT_ENABLED = "false"; }
 });

@@ -12,16 +12,16 @@ const RECENT_DAYS = 7;
 const HISTORY_DAYS = 30;
 const LEADS_PER_PAGE = 50;
 const RANK_LIMIT = 18;
-const FOLLOW_UP_LIMIT = 3;
+const FOLLOW_UP_LIMIT = 24;
 export const PUBLIC_LEAD_QUIET_MS = 24 * 3600_000;
 
 type RankedTopic = { url: string; rankedAt: number };
 type RankSnapshot = { topics: string[]; fetchedAt: number; followUp?: RankedTopic[] };
 
-async function readRank(url: string, parse: (text: string) => string[], listing: typeof fetchListing) {
+async function readRank(url: string, parse: (text: string, modified: string | null) => string[], listing: typeof fetchListing) {
   const response = await listing(url, { timeoutMs: 12_000 });
   if (response.status !== 200) throw new Error(`公开热榜 HTTP ${response.status}`);
-  return parse(response.text());
+  return parse(response.text(), response.headers.get("last-modified"));
 }
 
 function followUpTopics(previous: RankSnapshot | undefined, topics: string[], now: number): RankedTopic[] {
@@ -39,14 +39,15 @@ function followUpTopics(previous: RankSnapshot | undefined, topics: string[], no
 
 async function readTopics(previous: RankSnapshot | undefined, errors: string[], listing: typeof fetchListing) {
   const [rss, whatshot] = await Promise.allSettled([
-    readRank(FEED, publicHotTopics, listing),
+    readRank(FEED, (text, modified) => publicHotTopics(text, Date.now(), modified), listing),
     readRank(BACKUP, text => publicBackupHotTopics(JSON.parse(text)), listing),
   ]);
   const primary = rss.status === "fulfilled" ? rss.value : [];
   const backup = whatshot.status === "fulfilled" ? whatshot.value : [];
   const upstreams = { rss: rss.status === "fulfilled", whatshot: whatshot.status === "fulfilled" };
   const now = Date.now();
-  const topics = [...new Set([...primary, ...backup])].slice(0, RANK_LIMIT);
+  // The secondary feed can be several hours newer than RSSBox. Keep its full current ranking.
+  const topics = [...new Set([...backup, ...primary])].slice(0, RANK_LIMIT);
   if (!topics.length) {
     if (!previous || now - previous.fetchedAt > 2 * PUBLIC_LEAD_QUIET_MS || previous.fetchedAt > now) {
       throw new Error("两个公开热榜入口均无有效结果，且没有可用缓存");
@@ -79,11 +80,14 @@ function officialTopics(links: string[]): string[] {
   return [...topics].slice(0, 15);
 }
 
-export function publicHotTopics(xml: string, now = Date.now()): string[] {
+export function publicHotTopics(xml: string, now = Date.now(), modified: string | null = null): string[] {
   const $ = load(xml, { xmlMode: true });
   const timestamp = $("channel > lastBuildDate").first().text().trim();
   if (timestamp) {
-    const built = Date.parse(timestamp);
+    let built = Date.parse(timestamp);
+    // RSSBox sometimes labels Beijing wall time GMT. Only trust a matching HTTP file timestamp.
+    const saved = Date.parse(modified ?? "");
+    if (timestamp.endsWith(" GMT") && Math.abs(built - 8 * 3600_000 - saved) <= 15 * 60_000) built = saved;
     if (!Number.isFinite(built) || built > now + 5 * 60_000 || built < now - PUBLIC_LEAD_QUIET_MS) {
       throw new Error("公开热榜 RSS 过期或更新时间无效");
     }
@@ -138,7 +142,10 @@ export async function collectPublicLeads(readers: { topics?: () => Promise<strin
     let newUndatedPosts = 0;
     let readable = 0;
     const ranked = new Set(topics);
-    const followUpUrls = followUp.slice(0, RANK_LIMIT - ranked.size).map(({ url }) => url);
+    // Keep the same request ceiling. Cycle through dropped topics instead of forgetting all but three.
+    const slots = RANK_LIMIT - ranked.size;
+    const offset = followUp.length ? (Math.floor(Date.now() / 1800_000) * slots) % followUp.length : 0;
+    const followUpUrls = [...followUp.slice(offset), ...followUp.slice(0, offset)].slice(0, slots).map(({ url }) => url);
     const scheduled = [...ranked, ...followUpUrls];
     for (const topic of scheduled) {
       try {

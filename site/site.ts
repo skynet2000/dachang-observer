@@ -313,10 +313,10 @@ export const FEED_COPY = {
 
 /** 面向互联网中大厂职场人的阅读栏目；细分类仍用于后台判断和既有订阅。 */
 export const READER_CATEGORIES = [
-  { key: "jobs", label: "裁员与招聘", members: ["jobs"] },
-  { key: "workplace", label: "职场与组织", members: ["workplace", "career"] },
-  { key: "industry", label: "经营与竞争", members: ["industry", "ai-products", "opinion", "paper", "ecommerce", "local-life", "ai-models", "tip"] },
-  { key: "policy", label: "政策与监管", members: ["policy"] },
+  { key: "jobs", label: "裁员与招聘", description: "跟踪互联网公司的裁员与补偿、团队缩编、招聘冻结及校招社招变化，汇集相关报道和公司回应。", members: ["jobs"] },
+  { key: "workplace", label: "职场与组织", description: "关注大厂薪酬绩效、员工福利、工作制度、劳动争议，以及高管任免和组织调整。", members: ["workplace", "career"] },
+  { key: "industry", label: "经营与竞争", description: "追踪互联网公司的财报、融资并购、产品进展、平台规则和市场竞争。", members: ["industry", "ai-products", "opinion", "paper", "ecommerce", "local-life", "ai-models", "tip"] },
+  { key: "policy", label: "政策与监管", description: "跟进影响平台企业与从业者的政策法规、反垄断调查、数据治理和劳动政策。", members: ["policy"] },
 ] as const;
 
 /**

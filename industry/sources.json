@@ -207,7 +207,7 @@
         },
         "detail": {
           "maxFetches": 20,
-          "publishedAtSelector": "p.info-s > span:nth-of-type(2)",
+          "publishedAtSelector": "p.info-s > span[data-article-publish-time]",
           "publishedAtUtcOffset": "+08:00",
           "publishedAtAuthoritative": true
         },
@@ -2713,7 +2713,7 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "official-weibo-tencent",
@@ -4178,7 +4178,7 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "rss-bloomberg-tech",
@@ -8127,6 +8127,17 @@
         "ingestNoiseFilter": {
           "requireTitleAnyMatches": [
             "SaaS裁员",
+            "猎头",
+            "互联网猎头",
+            "大厂裁员",
+            "大厂缩编",
+            "大厂绩效",
+            "大厂年终奖",
+            "互联网招聘",
+            "程序员招聘",
+            "AI招聘",
+            "AI岗位",
+            "脉脉：",
             "阿里",
             "淘宝",
             "天猫",
@@ -8221,7 +8232,7 @@
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "web-bbtnews-tech",
@@ -8667,7 +8678,7 @@
         "publishedAtUtcOffset": "+08:00",
         "detail": {
           "maxFetches": 8,
-          "publishedAtSelector": "p.info-s > span:nth-of-type(2)",
+          "publishedAtSelector": "p.info-s > span[data-article-publish-time]",
           "publishedAtAuthoritative": true,
           "summarySelector": "meta[name='description']"
         },
@@ -8853,6 +8864,17 @@
         "ingestNoiseFilter": {
           "requireTitleAnyMatches": [
             "SaaS裁员",
+            "猎头",
+            "互联网猎头",
+            "大厂裁员",
+            "大厂缩编",
+            "大厂绩效",
+            "大厂年终奖",
+            "互联网招聘",
+            "程序员招聘",
+            "AI招聘",
+            "AI岗位",
+            "脉脉：",
             "阿里",
             "淘宝",
             "天猫",
@@ -10410,6 +10432,120 @@
       "participation_mode": "editorial",
       "interval_minutes": 120,
       "tags": ["海外", "游戏", "职场"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "web-jiemian-tech-workplace",
+      "name": "界面新闻 · 科技职场与快讯",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.jiemian.com/lists/65.html",
+        "parseMode": "html",
+        "itemSelector": ".card-list__content > a, .newsflash-carousel__right > a",
+        "allowUrlPrefixes": ["https://www.jiemian.com/article/"],
+        "detail": {
+          "maxFetches": 20,
+          "publishedAtSelector": "p.info-s > span[data-article-publish-time]",
+          "publishedAtUtcOffset": "+08:00",
+          "publishedAtAuthoritative": true
+        },
+        "ingestNoiseFilter": {
+          "requireTitleAnyMatches": ["互联网", "大厂", "科技公司", "电商", "平台骑手", "外卖", "软件公司", "游戏公司", "AI岗位", "AI人才", "AI招聘", "程序员", "人工智能", "脉脉", "阿里", "淘宝", "天猫", "字节", "抖音", "腾讯", "美团", "拼多多", "京东", "快手", "百度", "小红书", "B站", "哔哩哔哩", "滴滴", "携程", "华为", "小米", "蚂蚁集团", "网易", "米哈游", "金山办公", "贝壳", "同程", "唯品会", "得物", "知乎", "货拉拉", "DeepSeek", "智谱", "月之暗面", "MiniMax", "商汤", "科大讯飞", "BOSS直聘", "猎聘", "钉钉", "闲鱼", "菜鸟集团", "爱奇艺", "哈啰", "高德", "饿了么", "网约车"],
+          "requireAnyMatches": ["裁员", "裁撤", "裁减", "裁掉", "裁汰", "缩编", "缩减编制", "人员优化", "减员", "遣散", "解散", "关停团队", "撤销部门", "招聘", "扩招", "校招", "社招", "停招", "冻结HC", "冻结编制", "暂停补员", "岗位", "补偿金", "离职补偿", "经济补偿", "赔偿金", "N+1", "薪酬", "薪水", "薪资", "调薪", "降薪", "涨薪", "欠薪", "工资", "绩效", "年终奖", "员工", "劳动仲裁", "竞业限制", "加班", "人事调整", "组织调整", "架构调整", "离职", "解雇", "被辞退", "解除劳动合同"],
+          "dropMarkersTitleOnly": ["招聘简章", "招聘启事", "网课", "培训班", "面试宝典"]
+        },
+        "_aihot": {
+          "initialBackfillLimit": 4,
+          "initialBackfillMonths": 1
+        },
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-08T16:00:00Z"
+      },
+      "tier": "T2",
+      "signal_group_id": "media-jiemian",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["国内", "职场"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-36kr-workplace-flash",
+      "name": "36氪 · 职场快讯",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.36kr.com/feed-newsflash",
+        "allowUrlPrefixes": ["https://36kr.com/newsflashes/", "https://www.36kr.com/newsflashes/"],
+        "ingestNoiseFilter": {
+          "requireTitleAnyMatches": ["互联网", "大厂", "科技公司", "电商", "平台骑手", "外卖", "软件公司", "游戏公司", "AI岗位", "AI人才", "AI招聘", "程序员", "人工智能", "脉脉", "阿里", "淘宝", "天猫", "字节", "抖音", "腾讯", "美团", "拼多多", "京东", "快手", "百度", "小红书", "B站", "哔哩哔哩", "滴滴", "携程", "华为", "小米", "蚂蚁集团", "网易", "米哈游", "金山办公", "贝壳", "同程", "唯品会", "得物", "知乎", "货拉拉", "DeepSeek", "智谱", "月之暗面", "MiniMax", "商汤", "科大讯飞", "BOSS直聘", "猎聘", "钉钉", "闲鱼", "菜鸟集团", "爱奇艺", "哈啰", "高德", "饿了么", "网约车"],
+          "requireAnyMatches": ["裁员", "裁撤", "裁减", "裁掉", "裁汰", "缩编", "缩减编制", "人员优化", "减员", "遣散", "解散", "关停团队", "撤销部门", "招聘", "扩招", "校招", "社招", "停招", "冻结HC", "冻结编制", "暂停补员", "岗位", "补偿金", "离职补偿", "经济补偿", "赔偿金", "N+1", "薪酬", "薪水", "薪资", "调薪", "降薪", "涨薪", "欠薪", "工资", "绩效", "年终奖", "员工", "劳动仲裁", "竞业限制", "加班", "人事调整", "组织调整", "架构调整", "离职", "解雇", "被辞退", "解除劳动合同"],
+          "dropMarkersTitleOnly": ["招聘简章", "招聘启事", "网课", "培训班", "面试宝典"]
+        },
+        "_aihot": {
+          "initialBackfillLimit": 4,
+          "initialBackfillMonths": 1
+        },
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-08T16:00:00Z"
+      },
+      "tier": "T2",
+      "signal_group_id": "media-36kr",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["国内", "职场"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-geekwire-workforce",
+      "name": "GeekWire · 科技公司与员工",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.geekwire.com/feed/",
+        "ingestNoiseFilter": {
+          "requireTitleAnyMatches": ["layoff", "laid off", "lay off", "lays off", "job cuts", "cut jobs", "headcount", "hiring", "pay cuts", "workforce", "severance", "salaries", "employees", "workers", "return to office", "return-to-office", "restructuring", "jobs", "Alibaba", "ByteDance", "TikTok", "Tencent", "Huawei", "Pinduoduo", "Meituan", "Baidu"]
+        },
+        "_aihot": {
+          "initialBackfillLimit": 4,
+          "initialBackfillMonths": 1
+        },
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-08T16:00:00Z"
+      },
+      "tier": "T2",
+      "signal_group_id": "media-geekwire",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["海外", "职场"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-theverge-workforce",
+      "name": "The Verge · 科技公司与员工",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.theverge.com/rss/index.xml",
+        "ingestNoiseFilter": {
+          "requireTitleAnyMatches": ["layoff", "laid off", "lay off", "lays off", "job cuts", "cut jobs", "headcount", "hiring", "pay cuts", "workforce", "severance", "salaries", "employees", "workers", "return to office", "return-to-office", "restructuring", "jobs", "Alibaba", "ByteDance", "TikTok", "Tencent", "Huawei", "Pinduoduo", "Meituan", "Baidu"]
+        },
+        "_aihot": {
+          "initialBackfillLimit": 4,
+          "initialBackfillMonths": 1
+        },
+        "sortByPublishedAt": true,
+        "publishedAfter": "2026-12-08T16:00:00Z"
+      },
+      "tier": "T2",
+      "signal_group_id": "media-theverge",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["海外", "职场"],
       "site_fulltext": false,
       "syndicate_fulltext": false,
       "enabled": true

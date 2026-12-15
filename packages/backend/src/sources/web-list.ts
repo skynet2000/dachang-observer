@@ -16,6 +16,9 @@ const JINA_PREFIX = "https://r.jina.ai/";
 
 /** A date rule names one element; unrelated tooltips must not hide its visible publication date. */
 function elementDate(el: ReturnType<cheerio.CheerioAPI>, utcOffset?: string): Date | null {
+  // 界面新闻 renders an empty date span with the original publication time in Unix seconds.
+  const epoch = el.attr("data-article-publish-time");
+  if (epoch && /^\d{10}$/.test(epoch)) return new Date(Number(epoch) * 1000);
   for (const value of [el.attr("datetime"), el.attr("content"), el.attr("title"), el.text()]) {
     const date = parseLooseDate(value, utcOffset);
     if (date) return date;

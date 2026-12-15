@@ -124,7 +124,7 @@ test('browser tab follows the open section and language without adding another t
     const page = await context.newPage();
     try {
       const response = await page.goto(origin + '/all?category=jobs');
-      assert.match(await response!.text(), /<title>大厂观察 · 资讯<\/title>/);
+      assert.match(await response!.text(), /<title>大厂观察 · 裁员与招聘<\/title>/);
       const nav = page.getByRole('navigation', { name: width < 961 ? '底部导航' : '主导航', exact: true });
       for (const name of ['热点', '日报', '我的']) {
         await nav.getByRole('link', { name, exact: true }).click();

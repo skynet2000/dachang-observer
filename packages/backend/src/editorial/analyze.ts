@@ -10,7 +10,7 @@
 // Material with only a title or a feed summary has its article page fetched before it is judged.
 import { z } from "zod";
 import { CATEGORY_KEYS } from "@aihot/contracts/taxonomy";
-import { CATEGORIES, payResponseCategory } from "@aihot/industry/taxonomy";
+import { CATEGORIES, groundedCategory } from "@aihot/industry/taxonomy";
 import { SELECTION } from "@aihot/industry/selection";
 import { EDITORIAL, ITEM_COPY } from "@aihot/site";
 import { sql } from "../db.ts";
@@ -186,7 +186,7 @@ export function normalizeStructure(data: z.infer<typeof StructureSchema>, a: Ana
   };
   const tags = normalizeTags(data.tags);
   const category = data.category ?? (scope === "single" && fact?.action && fact.evidence
-    ? payResponseCategory(fact.action, fact.evidence, tags) : null);
+    ? groundedCategory(fact.action, fact.evidence, tags) : null);
   return {
     category, tags,
     subjects: [...new Set(data.subjects.map((s) => s.trim().toLowerCase()).filter((s) => s in ENTITIES))],

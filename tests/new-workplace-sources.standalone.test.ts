@@ -80,3 +80,17 @@ test("workplace feeds admit staff changes, not product launches or unrelated lay
     assert.deepEqual(admitListing(articles, source), [articles[0]]);
   }
 });
+
+test("科技频道快讯和订阅保留职场信号，按站方原发时间处理空日期元素", () => {
+  for (const id of ["web-jiemian-tech-workplace", "rss-36kr-workplace-flash"]) {
+    const source = sources.find(s => s.id === id)!;
+    assertSupportedConfig(source.kind, source.config);
+    const url = source.config.allowUrlPrefixes![0] + "15446042.html";
+    const items = ["脉脉：北京新发AI岗位占比过半", "快手冻结HC", "腾讯工作室缩编及离职补偿", "腾讯发布新品", "某商场招聘启事"].map(title => ({ title, url }));
+    assert.deepEqual(admitListing(items, source), items.slice(0, 3));
+  }
+  const s = sources.find(s => s.id === "web-jiemian-tech-workplace")!;
+  const [item] = fromHtml('<div class="newsflash-carousel__right"><a href="/article/15446042.html"><span>脉脉招聘数据</span><span data-article-publish-time="1797247617"></span></a></div>',
+    s.config.url, { ...s, config: { ...s.config, publishedAtSelector: "span[data-article-publish-time]" } });
+  assert.equal(item?.publishedAt?.getTime(), 1797247617000);
+});
