@@ -205,12 +205,42 @@ test("dropped topics remain available for rotation within the public request cap
     return { status: 200, url, headers: new Headers(), body: Buffer.from(body), text: () => body };
   };
   try {
-    await sql`UPDATE settings SET value=${sql.json(previous)} WHERE key='maimai.public-leads.topics'`;
+    await sql`INSERT INTO settings(key,value) VALUES ('maimai.public-leads.topics',${sql.json(previous)})
+      ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`;
     const result = await collectPublicLeads({ listing, posts: async () => [] });
     assert.ok("rankedTopics" in result);
     assert.equal(result.topics, 18);
     assert.equal(result.followUpTopics, 3);
     const [saved] = await sql`SELECT value FROM settings WHERE key='maimai.public-leads.topics'`;
     assert.equal(saved!.value.followUp.length, 10);
+  } finally { process.env.COLLECT_ENABLED = "false"; }
+});
+
+test("a full merged ranking cannot permanently starve other ranked and recently dropped topics", async t => {
+  process.env.COLLECT_ENABLED = "true";
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const current = Array.from({ length: 15 }, (_, i) => "primary" + i);
+  const extra = ["extra1", "extra2", "extra3", "extra4", "extra5"];
+  const previous = { topics: [...current, ...extra, "dropped"].map(topicUrl), fetchedAt: now };
+  const visited = new Set<string>();
+  const listing = async (url: string) => {
+    const body = url.includes("whatshot")
+      ? JSON.stringify({ code: 200, updateTime: new Date(now).toISOString(), data: current.map(id => ({ url: topicUrl(id) })) })
+      : rankXml(extra);
+    return { status: 200, url, headers: new Headers(), body: Buffer.from(body), text: () => body };
+  };
+  try {
+    await sql`INSERT INTO settings(key,value) VALUES ('maimai.public-leads.topics',${sql.json(previous)})
+      ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`;
+    for (let i = 0; i < 2; i++) {
+      const round: string[] = [];
+      await collectPublicLeads({ listing, posts: async url => { round.push(url); visited.add(url); return []; } });
+      assert.equal(new Set(round).size, 18);
+      assert.deepEqual(round.slice(0, 15), current.map(topicUrl));
+      now += 1800_000;
+    }
+    assert.equal(visited.size, 21);
+    assert.ok(visited.has(topicUrl("dropped")));
   } finally { process.env.COLLECT_ENABLED = "false"; }
 });

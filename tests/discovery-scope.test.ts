@@ -26,6 +26,9 @@ test("llms and sitemap build from current topic scope rather than a cached direc
   const entries = await loadDiscoveryEntries();
   assert.ok(entries.some(e => e.loc === "/all?category=industry"));
   assert.ok(!entries.some(e => e.loc === "/all?category=ai-models"));
+  const revision = entries.find(e => e.loc === "/all?category=industry")!.revision;
+  await sql`UPDATE publications SET revision = revision + 1 WHERE source_id = ${source}`;
+  assert.notEqual((await loadDiscoveryEntries()).find(e => e.loc === "/all?category=industry")!.revision, revision);
   await sql`UPDATE publications SET visibility = 'withdrawn' WHERE source_id = ${source}`;
   assert.ok(!(await loadLlmsAvailability()).topics.some((topic) => topic.slug === "minimax"));
   const sitemap = await app.inject("/sitemap.xml");
