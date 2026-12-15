@@ -34,6 +34,21 @@ test("the collection valve prevents every request",async()=>{
   assert.deepEqual(await collectMaimai({rank:async()=>{throw new Error("unexpected request");}}),{skipped:"collection-disabled"});
 });
 
+test("without a session the authenticated job makes no attempt and identifies the missing configuration separately", async () => {
+  process.env.COLLECT_ENABLED = "true";
+  process.env.MAIMAI_COOKIE = "";
+  try {
+    assert.deepEqual(await collectMaimai(readers), { skipped: "session-unconfigured" });
+    assert.equal((await sql`SELECT id FROM fetch_runs WHERE source_id=${SOURCE_ID}`).length, 0);
+    assert.ok((await maimaiModule.followUps(Date.now())).some(f => f.key === "maimai.session"));
+    await sql`UPDATE sources SET enabled=false WHERE id=${SOURCE_ID}`;
+    assert.deepEqual((await maimaiModule.followUps(Date.now())).map(f => f.key), ["maimai.public-leads"]);
+  } finally {
+    process.env.MAIMAI_COOKIE = "test-cookie";
+    await sql`UPDATE sources SET enabled=true WHERE id=${SOURCE_ID}`;
+  }
+});
+
 test("topic extraction preserves precise original time and deduplicates a post across hot topics without retaining profile data",async()=>{
   process.env.COLLECT_ENABLED="true";
   const result=await collectMaimai(readers);

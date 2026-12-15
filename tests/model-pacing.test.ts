@@ -8,6 +8,7 @@ import { z } from "zod";
 import { beijingDate } from "@aihot/contracts/time";
 import { closeDb, sql } from "@aihot/backend/db";
 import { shutdownSignal } from "@aihot/backend/lib/shutdown";
+import { checkModelHealth, recordModelHealth } from "@aihot/backend/providers/model-health";
 import { chatJson } from "@aihot/backend/providers/llm";
 import { paidRequest } from "@aihot/backend/providers/receipts";
 
@@ -91,6 +92,20 @@ test("a rejected primary retry gets its own paced attempt, while received answer
     assert.equal(primary.hits(), 2);
     assert.equal(fallback.hits(), 0);
   }, true);
+});
+
+test("a recovered channel temporarily serializes sends across workers and then returns to its normal concurrency", async () => {
+  const scope = tag();
+  await sql.begin(async tx => {
+    await recordModelHealth(tx, "intern", scope, 1, { kind: "rate" });
+    await recordModelHealth(tx, "intern", scope, 2);
+    const [row] = await tx`INSERT INTO receipts(logical_key,service,purpose,status,request)
+      VALUES(${tag()},'intern','probe','pending',${tx.json({ providerScope: scope })}) RETURNING id`;
+    assert.ok(await checkModelHealth(tx, "intern", scope, 2) > 0);
+    await tx`UPDATE settings SET value=jsonb_set(value,'{slowUntil}','0') WHERE key=${"model.health."+scope}`;
+    assert.equal(await checkModelHealth(tx, "intern", scope, 2), 0);
+    await tx`DELETE FROM receipts WHERE id=${row!.id}`;
+  });
 });
 
 test("waiting releases database locks and shutdown cancels it without reserving an attempt", async () => {

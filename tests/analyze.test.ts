@@ -156,6 +156,20 @@ test("a grounded company pay response with a missing category belongs in workpla
   assert.equal(result({ tags: ["行业动态"] }), null);
 });
 
+test("only single, grounded and corroborated facts repair missing categories", async () => {
+  const evidence = "截至11月30日的季度，甲骨文云基础设施业务营收翻了一番多";
+  const input = (await loadAnalyzeInput(await article("EARNINGS", { title: "甲骨文业绩", bodyText: evidence })))!;
+  const fact = { title: input.title, subject: "甲骨文", action: "公布季度业绩", evidence };
+  const classify = (changes = {}) => normalizeStructure(StructureSchema.parse({
+    category: null, scope: "single", tags: ["经营数据", "财报"], fact, ...changes,
+  }), input).category;
+  assert.equal(classify(), "industry");
+  assert.equal(classify({ category: "policy" }), "policy");
+  assert.equal(classify({ scope: "composite" }), null);
+  assert.equal(classify({ fact: { ...fact, evidence: "不存在的财报" } }), null);
+  assert.equal(classify({ tags: ["行业动态"] }), null);
+});
+
 test("structure retains grounded conditions, rejects invented or unseen quotes, and does not infer missing scope", async () => {
   const input = (await loadAnalyzeInput(await article("CONDITIONS", {
     bodyText: "Preview is free for Pro users until October 10.\n" + "x".repeat(11000) + "\nOnly available in the US. " + "x".repeat(MAX_BODY_CHARS) + "This late detail was not sent.",

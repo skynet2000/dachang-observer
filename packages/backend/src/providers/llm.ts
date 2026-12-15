@@ -162,7 +162,7 @@ export async function chatJson<S extends z.ZodType>(opts: ChatJsonOptions<S>): P
       const protectedLayer = !!MODEL_MAX_CONCURRENT[spec.service];
       // A shared short cooldown may recover within this task. Quota/auth cooldowns use the next layer.
       const coolingWait = error instanceof ProviderCoolingError &&
-        (!["quota", "auth", "probe"].includes(error.reason) || error.reason === "probe" && index > 0) ? error.retryAfterMs : null;
+        !["quota", "auth"].includes(error.reason) ? error.retryAfterMs : null;
       if (coolingWait !== null && waited + coolingWait <= 20_000) {
         waited += coolingWait;
         await setTimeout(coolingWait, undefined, { signal: shutdownSignal.signal });

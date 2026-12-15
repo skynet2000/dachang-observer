@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { Link, redirect, useLoaderData, useNavigation, useSearchParams } from "react-router";
 import type { Route } from "./+types/all";
 import type { PoolResponse } from "@aihot/contracts/site";
-import { EDITORIAL, SITE, subjectAfter } from "@aihot/site";
+import { EDITORIAL, READER_CATEGORIES, SITE, subjectAfter } from "@aihot/site";
 import { beijingTime } from "@aihot/contracts/time";
 import { cachedPage, loadOr404 } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
@@ -54,13 +54,15 @@ export function meta({ loaderData }: Route.MetaArgs) {
   const q = f?.q;
   const page = loaderData?.data.page ?? 1;
   const path = listPath("/all", { ...(f && filterParams(f)), q, tab: q && f?.tab === "relevance" ? "relevance" : null, page: page > 1 ? page : null });
-  const title = `${q ? `搜索：${q}` : ALL_TITLE}${page > 1 ? ` · 第 ${page} 页` : ""}`;
-  const noindex = !!q || hasFeedFilters(f);
+  const section = READER_CATEGORIES.find(c => c.key === f?.category);
+  const landing = section && !q && !f?.tag && f?.channel === "all" && page === 1;
+  const title = landing ? section.label : `${q ? `搜索：${q}` : ALL_TITLE}${page > 1 ? ` · 第 ${page} 页` : ""}`;
+  const noindex = !!q || (hasFeedFilters(f) && !landing);
   const home = !EDITORIAL.selectionEnabled && path === "/all";
   return pageMeta({
     title: home ? SITE.homeTitle : title,
     omitDocumentTitle: !q && page === 1,
-    description: home ? SITE.newsDescription : `${SITE.name} 收录的${subjectAfter("全部", "相关动态")}，可按栏目与标签筛选，支持中英文搜索。`,
+    description: landing ? section.description : home ? SITE.newsDescription : `${SITE.name} 收录的${subjectAfter("全部", "相关动态")}，可按栏目与标签筛选，支持中英文搜索。`,
     path,
     noindex,
     jsonLd: noindex ? undefined : [
@@ -89,6 +91,7 @@ export default function AllPage() {
   const f = data.filters;
   const busy = navigation.state === "loading" && navigation.location?.pathname === "/all";
   const { category } = filterParams(f);
+  const section = !f.tag && READER_CATEGORIES.find(c => c.key === category);
   const keep = { category, tag: f.tag, tab: f.q && f.tab === "relevance" ? "relevance" : null };
   const searchTabHref = (tab: "time" | "relevance") => {
     const sp = new URLSearchParams(params);
@@ -111,7 +114,7 @@ export default function AllPage() {
   return (
     <div className="pb-6">
       <FeedUpdateNotice data={data} />
-      {!f.q && data.page === 1 && <SectionTabTitle label={handle.name} />}
+      {!f.q && data.page === 1 && <SectionTabTitle label={section ? section.label : handle.name} />}
       {/* Phones: the feed bar, or for a search the query (tap to change it) and back to 全部. */}
       {f.q ? (
         <PhoneBar
@@ -143,7 +146,7 @@ export default function AllPage() {
 
       {/* Desktop, as on 精选: the title, then one filter row with the search field aligned on the right. */}
       <div className="hidden lg:block">
-        <h1 className={title ? "text-[24px] font-semibold leading-[1.3] text-ink" : "sr-only"}><Text>{title ?? ALL_TITLE}</Text></h1>
+        <h1 className={title ? "text-[24px] font-semibold leading-[1.3] text-ink" : "sr-only"}><Text>{title ?? (section ? section.label : ALL_TITLE)}</Text></h1>
         <div className="feed-filter-row">
           <CategoryTabs base="/all" category={f.category} />
           <div className="ml-auto flex items-center gap-3">

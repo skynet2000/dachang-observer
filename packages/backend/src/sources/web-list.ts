@@ -16,6 +16,9 @@ const JINA_PREFIX = "https://r.jina.ai/";
 
 /** A date rule names one element; unrelated tooltips must not hide its visible publication date. */
 function elementDate(el: ReturnType<cheerio.CheerioAPI>, utcOffset?: string): Date | null {
+  // 界面新闻 renders an empty date span with the original publication time in Unix seconds.
+  const epoch = el.attr("data-article-publish-time");
+  if (epoch && /^\d{10}$/.test(epoch)) return new Date(Number(epoch) * 1000);
   for (const value of [el.attr("datetime"), el.attr("content"), el.attr("title"), el.text()]) {
     const date = parseLooseDate(value, utcOffset);
     if (date) return date;
@@ -393,6 +396,9 @@ export async function fetchDetail(url: string, source: SourceRow, need: DetailNe
     const res = await fetchListing(url, { timeoutMs: 20_000 });
     if (res.status !== 200) throw new FetchError(`HTTP ${res.status} for detail`, res.status);
     html = res.text();
+    if (html.includes("正在进行安全检测") && html.includes("系统正在检测当前网络环境") && !/<article\b/i.test(html)) {
+      throw new FetchError("detail returned a verification page");
+    }
     if (need.body && isHtmlDocument(res.headers.get("content-type"), html)) {
       try { body = readable(html, res.url, offset); }
       catch { /* A failed extraction must not discard the detail metadata. */ }

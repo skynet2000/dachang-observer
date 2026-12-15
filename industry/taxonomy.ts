@@ -26,7 +26,14 @@ export const CATEGORIES = [
 ] as const satisfies ReadonlyArray<{ key: string; label: string; feedLabel?: string; section: string; guide: string; commentary?: true; legacySections?: readonly string[] }>;
 
 /** Only fill a missing category when the main action and a verified source quote agree. */
-export function payResponseCategory(action: string, evidence: string, tags: readonly string[]) {
+export function groundedCategory(action: string, evidence: string, tags: readonly string[]) {
+  if (tags.includes("经营数据") && /公布季度业绩|发布财报|披露财报|信用风险指标改善|分红增持/.test(action)
+      && /营收|财报|revenue|credit risk|分红增持/i.test(evidence)) return "industry";
+  if (tags.includes("产品更新") && /新增|上线|发布|推迟/.test(action)
+      && /新增|上线|推出|推迟|delaying|launch(?:ed|ing)?|rolls out/i.test(evidence)) return "industry";
+  if (tags.includes("内容电商") && /上线.{0,20}视频/.test(action) && /视频|content is coming to/i.test(evidence)) return "industry";
+  if (tags.includes("裁员") && /裁员|裁撤岗位|缩编/.test(action) && /裁员|裁撤岗位|缩编|layoffs?/i.test(evidence)
+      && !/监管|立法|处罚|财报|收购|招聘平台/.test(action)) return "jobs";
   if (!tags.includes("薪酬绩效") || !tags.includes("劳动权益")) return null;
   if (/裁员|招聘|减员|补偿|处罚|立法|监管|征求意见/.test(action + evidence)) return null;
   const response = /回应.{0,24}(?:薪酬|工资)(?:管理|制度|核算|发放)/;

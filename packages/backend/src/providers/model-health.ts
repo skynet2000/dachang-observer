@@ -1,7 +1,7 @@
 import type { Db } from "../db.ts";
 
 export type FailureKind = "quota" | "rate" | "server" | "auth" | "unknown";
-interface Health { until: number; failures: number; reason: FailureKind | null; attemptId: number }
+interface Health { slowUntil?: number; until: number; failures: number; reason: FailureKind | null; attemptId: number }
 
 export class ProviderCoolingError extends Error {
   readonly service: string;
@@ -41,7 +41,9 @@ export async function checkModelHealth(tx: Db, service: string, scope: string, c
     FROM receipts r WHERE r.service=${service} AND r.status='pending'
       AND r.request->>'providerScope'=${scope} AND r.updated_at>clock_timestamp()-interval '10 minutes'`;
   if (health?.failures && active!.count > 0) throw new ProviderCoolingError(service, 2000, "probe");
-  return active!.count >= concurrency ? 1000 : 0;
+  // A successful recovery probe does not mean the upstream channel is ready for a burst.
+  const recovering = (health?.slowUntil ?? 0) > now;
+  return active!.count >= (recovering ? 1 : concurrency) ? 1000 : 0;
 }
 
 export async function recordModelHealth(tx: Db, service: string, scope: string, attemptId: number,
@@ -51,7 +53,7 @@ export async function recordModelHealth(tx: Db, service: string, scope: string, 
   if (row && row.value.attemptId > attemptId) return; // Older in-flight answers cannot undo a newer rejection.
   if (!failure) {
     // Retain the successful attempt watermark so a late older rejection cannot reopen the circuit.
-    const value: Health = { until: 0, failures: 0, reason: null, attemptId };
+    const value: Health = { slowUntil: row?.value.slowUntil ?? 0, until: 0, failures: 0, reason: null, attemptId };
     await tx`INSERT INTO settings(key,value) VALUES(${keyOf(scope)},${tx.json({ ...value })})
       ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=clock_timestamp()`;
     return;
@@ -62,7 +64,9 @@ export async function recordModelHealth(tx: Db, service: string, scope: string, 
   const ceiling = failure.kind === "quota" || failure.kind === "auth" ? 1800_000 : 60_000;
   const delay = Math.max(failure.retryAfterMs ?? 0, Math.min(ceiling, base * 2 ** Math.min(failures - 1, 8))) + Math.floor(Math.random() * 500);
   const [clock] = await tx<{ at: Date }[]>`SELECT clock_timestamp() AS at`;
-  const value: Health = { until: clock!.at.getTime() + delay, failures, reason: failure.kind, attemptId };
+  const until = clock!.at.getTime() + delay;
+  const slowUntil = failure.kind === "rate" ? until + 60_000 : row?.value.slowUntil ?? 0;
+  const value: Health = { until, slowUntil, failures, reason: failure.kind, attemptId };
   await tx`INSERT INTO settings(key,value) VALUES(${keyOf(scope)},${tx.json({ ...value })})
     ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=clock_timestamp()`;
 }

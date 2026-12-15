@@ -1,4 +1,4 @@
-import { SITE } from "@aihot/site";
+import { MAIMAI_COLLECTION, SITE } from "@aihot/site";
 import { Form, Link, useNavigate, useSearchParams } from "react-router";
 import type { Route } from "./+types/sources";
 import type { AdminSources } from "@aihot/contracts/admin";
@@ -17,6 +17,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 export const meta: Route.MetaFunction = () => [{ title: `信源 · ${SITE.name} 后台` }];
 
 export default function Sources({ loaderData }: Route.ComponentProps) {
+  const pushOnly = (r: AdminSources["rows"][number]) => r.kind === "external" && r.id !== MAIMAI_COLLECTION.sourceId;
   const { rows, totals, page } = loaderData;
   const [sp] = useSearchParams();
   const navigate = useNavigate();
@@ -73,7 +74,7 @@ export default function Sources({ loaderData }: Route.ComponentProps) {
                     {r.name}
                   </Link>
                   <div className="font-mono text-[11.5px] text-ink-4">{r.id}</div>
-                  {r.health === "failing" && r.last_error && <div className="mt-1 line-clamp-1 text-[12px] text-hot">{r.last_error}</div>}
+                  {r.enabled && r.health === "failing" && r.last_error && <div className="mt-1 line-clamp-1 text-[12px] text-hot">{r.last_error}</div>}
                 </div>
               ),
             },
@@ -95,13 +96,13 @@ export default function Sources({ loaderData }: Route.ComponentProps) {
               render: (r) => (
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <Dot tone={r.enabled ? healthTone(r.health) : "muted"} />
-                  {r.enabled ? HEALTH_LABEL[r.health] ?? r.health : "已暂停"}
-                  {r.fail_count > 0 && <span className="num text-[11.5px] text-ink-4">×{r.fail_count}</span>}
+                  {!r.enabled ? (r.id === MAIMAI_COLLECTION.sourceId ? "登录采集已暂停" : "已暂停") : pushOnly(r) && r.health === "unknown" ? "外部推送" : HEALTH_LABEL[r.health] ?? r.health}
+                  {r.enabled && r.fail_count > 0 && <span className="num text-[11.5px] text-ink-4">×{r.fail_count}</span>}
                 </span>
               ),
             },
             { key: "ok", label: "上次成功", render: (r) => <Time at={r.last_ok_at} /> },
-            { key: "interval", label: "频率", align: "right", render: (r) => `${r.interval_minutes} 分` },
+            { key: "interval", label: "频率", align: "right", render: (r) => pushOnly(r) ? "按需" : `${r.interval_minutes} 分` },
             { key: "items", label: "7 天条目", align: "right", render: (r) => num(r.items_7d) },
             { key: "sel", label: "30 天精选", align: "right", render: (r) => num(r.selected_30d) },
           ]}

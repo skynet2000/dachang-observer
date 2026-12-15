@@ -22,9 +22,17 @@ test("llms and sitemap build from current topic scope rather than a cached direc
       VALUES (${id},${source},'MiniMax 发布模型','Summary',${`https://example.org/${id}`},now(),now(),now(),true,true,now() - interval '1 minute',ARRAY['entity:minimax'],'news','ai-models')`;
   }
   assert.equal((await topicPageCounts()).find((topic) => topic.slug === "minimax")!.indexable, true);
+  const { loadDiscoveryEntries } = await import("@aihot/backend/publication/sitemap");
+  const entries = await loadDiscoveryEntries();
+  assert.ok(entries.some(e => e.loc === "/all?category=industry"));
+  assert.ok(!entries.some(e => e.loc === "/all?category=ai-models"));
+  const revision = entries.find(e => e.loc === "/all?category=industry")!.revision;
+  await sql`UPDATE publications SET revision = revision + 1 WHERE source_id = ${source}`;
+  assert.notEqual((await loadDiscoveryEntries()).find(e => e.loc === "/all?category=industry")!.revision, revision);
   await sql`UPDATE publications SET visibility = 'withdrawn' WHERE source_id = ${source}`;
   assert.ok(!(await loadLlmsAvailability()).topics.some((topic) => topic.slug === "minimax"));
   const sitemap = await app.inject("/sitemap.xml");
   assert.equal(sitemap.statusCode, 200);
+  assert.ok(!sitemap.body.includes("/all?category=industry</loc>"));
   assert.ok(!sitemap.body.includes("/topics/minimax</loc>"));
 });
