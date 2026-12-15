@@ -65,8 +65,9 @@ export async function collectMaimai(readers: { posts?: typeof fetchTopicPosts; r
   if (!source?.enabled) return { skipped: "source-disabled" };
   if (source.next_fetch_at > new Date()) return { skipped: "not-due" };
   if (source.kind !== "external" || source.participation_mode !== "editorial" || source.config.publicationNotice !== NOTICE) throw new Error("Maimai source publication policy changed");
-  const [run] = await sql<{ id: number }[]>`INSERT INTO fetch_runs (source_id) VALUES (${SOURCE_ID}) RETURNING id`;
   const cookie = credential("collectors", "MAIMAI_COOKIE");
+  if (!cookie) return { skipped: "session-unconfigured" };
+  const [run] = await sql<{ id: number }[]>`INSERT INTO fetch_runs (source_id) VALUES (${SOURCE_ID}) RETURNING id`;
   const filter = { ...source, config: { ingestNoiseFilter: scope } };
   const candidates = new Map<string, { post: TopicPost; lead: Candidate }>();
   const seen = { share: new Set<string>(), crtime: new Set<string>() };
@@ -87,7 +88,6 @@ export async function collectMaimai(readers: { posts?: typeof fetchTopicPosts; r
   });
   try {
     try {
-      if (!cookie) throw new FetchError("Maimai session is not configured");
       const current = await (readers.rank ?? fetchAuthenticatedHotRank)(cookie);
       const previous = snapshot;
       if (previous) {
@@ -106,7 +106,7 @@ export async function collectMaimai(readers: { posts?: typeof fetchTopicPosts; r
       currentUrls.add(url);
       return true;
     }).slice(0, MAX_RECENT_TOPICS);
-    let readLatest = !!cookie && !rankError;
+    let readLatest = !rankError;
     for (const lead of [...snapshot.topics, ...recentTopics.map(({ topic }) => topic)]) {
       const url = canonicalTopicUrl(lead.url);
       if (!url) continue;
@@ -152,7 +152,7 @@ export async function collectMaimai(readers: { posts?: typeof fetchTopicPosts; r
         WHERE source_id = ${SOURCE_ID} AND published_at IS NOT NULL AND identity_key IN ${sql(undated.map(id => `maimai:post:${id}`))}`;
       for (const row of stored) times.set(row.identity_key.slice("maimai:post:".length), row.published_at);
     }
-    if (cookie && !rankError) {
+    if (!rankError) {
       const offset = undated.indexOf(dateLookupAfter) + 1;
       lookup: for (const id of [...undated.slice(offset), ...undated.slice(0, offset)]) {
         if (times.has(id)) continue;
@@ -237,11 +237,16 @@ export default {
       detail: `本轮新话题 ${publicState.newTopics} 个，跟进旧话题 ${publicState.followUpTopics ?? 0} 个，读到 ${publicState.found} 条，新增 ${publicState.newPosts} 条；未入库计数 ${JSON.stringify(publicState.rejected)}`,
       since: publicState.lastNewAt ? new Date(publicState.lastNewAt) : undefined,
     }] : [];
-    const [source] = await sql`SELECT last_error, last_ok_at FROM sources
-      WHERE id = ${SOURCE_ID} AND enabled AND fail_count >= 3 AND health = 'failing'`;
-    return [...publicIssues, ...(source ? [{
+    const [source] = await sql`SELECT last_error, last_ok_at, fail_count, health FROM sources
+      WHERE id = ${SOURCE_ID} AND enabled`;
+    if (source && !credential("collectors", "MAIMAI_COOKIE")) return [...publicIssues, {
+      key: "maimai.session", level: "today" as const, owner: true as const,
+      title: "脉脉登录采集已启用但未配置会话", impact: "登录采集未启动，职场热议由公开任务独立更新",
+      action: "仅使用公开入口时请暂停登录信源，需要登录采集时再配置会话",
+    }];
+    return [...publicIssues, ...(source && source.fail_count >= 3 && source.health === "failing" ? [{
       key: "maimai.collection", level: "today" as const, owner: true as const,
-      title: "脉脉采集持续失败",
+      title: "脉脉登录采集持续失败",
       impact: "脉脉的新帖子无法进入资讯流",
       action: "检查脉脉采集错误；登录失效时重新登录并更新服务器私有会话",
       detail: String(source.last_error ?? "没有成功的采集结果").slice(0, 200),

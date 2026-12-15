@@ -1,4 +1,4 @@
-import { SITE } from "@aihot/site";
+import { MAIMAI_COLLECTION, SITE } from "@aihot/site";
 import { useState } from "react";
 import { Link } from "react-router";
 import type { Route } from "./+types/source";
@@ -129,13 +129,19 @@ export default function SourceDetail({ loaderData }: Route.ComponentProps) {
               {s.enabled ? HEALTH_LABEL[s.health] ?? s.health : "已暂停"}
             </span>
           }
-          hint={s.fail_count ? `连续失败 ${s.fail_count} 次` : `上次成功 ${s.last_ok_at ? bj(s.last_ok_at) : "—"}`}
+          hint={s.enabled && s.fail_count ? `连续失败 ${s.fail_count} 次` : `上次成功 ${s.last_ok_at ? bj(s.last_ok_at) : "—"}`}
         />
         <Stat label="累计条目" value={num(stats.total)} />
         <Stat label="近 7 天" value={num(stats.last7d)} />
         <Stat label="入选精选" value={num(stats.selected)} />
       </div>
-      {s.last_error && s.health !== "ok" && <div className="mb-5 rounded-card bg-hot-soft px-4 py-3 text-[13px] text-hot ring-1 ring-hot/20">{s.last_error}</div>}
+      {!s.enabled && s.id === MAIMAI_COLLECTION.sourceId && (
+        <div className="mb-5 text-[13px] text-ink-3">
+          登录采集已暂停，以下记录仅供回溯。公开话题独立采集，前往
+          <Link to="/workplace-leads" className="text-accent">职场热议</Link>查看最近检查和新增时间。
+        </div>
+      )}
+      {s.enabled && s.last_error && s.health !== "ok" && <div className="mb-5 rounded-card bg-hot-soft px-4 py-3 text-[13px] text-hot ring-1 ring-hot/20">{s.last_error}</div>}
 
       {preview && (
         <Card className="mb-5" title={`预览：${preview.count} 条（${preview.ms}ms，未入库）`} right={<button onClick={() => setPreview(null)}>收起</button>}>

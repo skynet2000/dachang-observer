@@ -34,7 +34,9 @@ const api = createServer(async (req, res) => {
     res.statusCode = badgeFailure ? 503 : 200;
     return res.end(JSON.stringify(badgeFailure ? { detail: "busy" } : { sources: badge }));
   }
-  if (url.pathname === "/api/admin/sources") return res.end(JSON.stringify({ rows: [], totals: { total: 0, enabled: 0, failing: 0, degraded: 0 }, page: 1 }));
+  if (url.pathname === "/api/admin/sources") return res.end(JSON.stringify({ rows: [
+    { id: "external-maimai-posts", name: "脉脉", enabled: false, health: "paused", kind: "external", fail_count: 196, tier: "T2", participation_mode: "editorial", items_7d: 0, selected_30d: 0 },
+  ], totals: { total: 1, enabled: 0, failing: 0, degraded: 0 }, page: 1 }));
   res.statusCode = 404;
   res.end(JSON.stringify({ detail: "not_found" }));
 });
@@ -99,6 +101,8 @@ test("both admin navigations render before badges and update them after arriving
       await page.goto(web.origin + "/admin/sources");
       const sources = page.locator('nav a[href="/admin/sources"]').filter({ visible: true });
       await expect(sources).toHaveText("信源7");
+      await expect(page.getByText("登录采集已暂停").first()).toBeAttached();
+      await expect(page.getByText("×196")).toHaveCount(0);
       badge = 19;
       holdBadges();
       await page.getByRole("link", { name: "内容诊断", exact: true }).filter({ visible: true }).click();

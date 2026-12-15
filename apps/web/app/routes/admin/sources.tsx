@@ -74,7 +74,7 @@ export default function Sources({ loaderData }: Route.ComponentProps) {
                     {r.name}
                   </Link>
                   <div className="font-mono text-[11.5px] text-ink-4">{r.id}</div>
-                  {r.health === "failing" && r.last_error && <div className="mt-1 line-clamp-1 text-[12px] text-hot">{r.last_error}</div>}
+                  {r.enabled && r.health === "failing" && r.last_error && <div className="mt-1 line-clamp-1 text-[12px] text-hot">{r.last_error}</div>}
                 </div>
               ),
             },
@@ -96,8 +96,8 @@ export default function Sources({ loaderData }: Route.ComponentProps) {
               render: (r) => (
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <Dot tone={r.enabled ? healthTone(r.health) : "muted"} />
-                  {!r.enabled ? "已暂停" : pushOnly(r) && r.health === "unknown" ? "外部推送" : HEALTH_LABEL[r.health] ?? r.health}
-                  {r.fail_count > 0 && <span className="num text-[11.5px] text-ink-4">×{r.fail_count}</span>}
+                  {!r.enabled ? (r.id === MAIMAI_COLLECTION.sourceId ? "登录采集已暂停" : "已暂停") : pushOnly(r) && r.health === "unknown" ? "外部推送" : HEALTH_LABEL[r.health] ?? r.health}
+                  {r.enabled && r.fail_count > 0 && <span className="num text-[11.5px] text-ink-4">×{r.fail_count}</span>}
                 </span>
               ),
             },
